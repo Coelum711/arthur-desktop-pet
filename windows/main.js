@@ -110,6 +110,7 @@ let ledge = null;
 let lastTick = nowS(), nextSupportCheck = 0, nextOutfitCheck = 0;
 let dragSamples = [], flungHard = false;
 let fleeing = false;
+let walkPace = 1;   // sore after too many falls or a knock on the head (the page says, 0.3..1)
 let stamina = 1, tiredAt = rand(0.15, 0.35), tired = false, catchBreathUntil = 0, nextBreather = 0;
 let visitingCursor = false;
 let lastMouse = {x: 0, y: 0}, lastMouseMoveAt = nowS(), nextIdleReport = 0;
@@ -333,6 +334,7 @@ function onHostMessage(body) {
     case 'pockets': if (typeof body.json === 'string' && body.json.length < 8000) setPref('pockets', body.json); break;
     case 'gift-drop': if (typeof body.icon === 'string') dropGift(body.icon); break;
     case 'steal-start': if (typeof body.icon === 'string') beginSteal(body.icon); break;
+    case 'walk-pace': walkPace = Math.max(0.3, Math.min(1, Number(body.value) || 1)); break;
     case 'chase-pause':
       chasePaused = body.on === true;
       if (chasePaused && isMotion('walking') && fleeing) stopWalking();
@@ -968,7 +970,7 @@ function tick() {
       break;
     }
     case 'leaving': {
-      pos.x += WALK_SPEED * 2.2 * zoom() * dt * motion.dir; placeWindow();
+      pos.x += WALK_SPEED * 2.2 * zoom() * dt * motion.dir * walkPace; placeWindow();
       const scr = screenUnderFeet();
       const f = feetOnScreen();
       const gone = motion.dir > 0 ? pos.x > scr.x + scr.width - size.w * 0.1 : pos.x + size.w < scr.x + size.w * 0.1;
@@ -978,7 +980,7 @@ function tick() {
     case 'entering': {
       const f = feetOnScreen();
       if (!f) { arrivedBack(); break; }
-      const step = WALK_SPEED * 2.2 * zoom() * dt * motion.dir;
+      const step = WALK_SPEED * 2.2 * zoom() * dt * motion.dir * walkPace;
       if ((motion.dir > 0 && f.x + step >= motion.targetX) || (motion.dir < 0 && f.x + step <= motion.targetX)) arrivedBack();
       else { pos.x += step; placeWindow(); }
       break;
@@ -986,7 +988,7 @@ function tick() {
     case 'walking': {
       const f = feetOnScreen();
       if (!f || !ledge) { stopWalking(); break; }
-      const step = WALK_SPEED * zoom() * dt * motion.dir * (fleeing ? (tired ? 1.4 : 3.2) : 1);
+      const step = WALK_SPEED * zoom() * dt * motion.dir * (fleeing ? (tired ? 1.4 : 3.2) : 1) * walkPace;
       const x = f.x + step;
       if ((motion.dir > 0 && x >= motion.targetX) || (motion.dir < 0 && x <= motion.targetX) || !pageCanWander) { stopWalking(); break; }
       if (x < ledge.minX + 4 || x > ledge.maxX - 4) {

@@ -526,6 +526,8 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     private var peekUntil: CFTimeInterval = 0
 
     private var edgeFear = false
+    /// Sore after too many falls or a knock on the head: the page says how fast he can walk (0.3...1).
+    private var walkPace: CGFloat = 1
     private var nextEdgeFearCheck: CFTimeInterval = 0
     private func updateEdgeFear() {
         var near = false
@@ -1064,6 +1066,8 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             // Gone to bed with his things still out: no chasing, fetching or grabbing till he's up.
             chasePaused = (body["on"] as? Bool) == true
             if chasePaused, case .walking = motion, fleeing { stopWalking() }
+        case "walk-pace":
+            walkPace = max(0.3, min(1, CGFloat(body["value"] as? Double ?? 1)))
         case "chase-refuse":
             // Led on once too often: he won't go after it; she can bring it to him.
             chaseRefused = (body["on"] as? Bool) == true
@@ -2205,7 +2209,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
                 motion = .falling(vx: vx, vy: vy)
             }
         case .leaving(let direction):
-            let step = Self.walkSpeed * 2.2 * zoom * dt * direction
+            let step = Self.walkSpeed * 2.2 * zoom * dt * direction * walkPace
             panel.setFrameOrigin(NSPoint(x: panel.frame.minX + step, y: panel.frame.minY))
             let screen = screenUnderFeet()
             let gone = direction > 0 ? panel.frame.minX > screen.maxX - panel.frame.width * 0.1
@@ -2215,7 +2219,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             }
         case .entering(let targetX, let direction):
             guard let feet = feetOnScreen() else { arrivedBack(); break }
-            let step = Self.walkSpeed * 2.2 * zoom * dt * direction
+            let step = Self.walkSpeed * 2.2 * zoom * dt * direction * walkPace
             if (direction > 0 && feet.x + step >= targetX) || (direction < 0 && feet.x + step <= targetX) {
                 arrivedBack()
             } else {
@@ -2223,7 +2227,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             }
         case .walking(let targetX, let direction):
             guard let feet = feetOnScreen(), let ledge else { stopWalking(); break }
-            let step = Self.walkSpeed * zoom * dt * direction * (fleeing ? (tired ? 1.4 : 3.2) : 1)
+            let step = Self.walkSpeed * zoom * dt * direction * (fleeing ? (tired ? 1.4 : 3.2) : 1) * walkPace
             let x = feet.x + step
             if (direction > 0 && x >= targetX) || (direction < 0 && x <= targetX) || !pageCanWander {
                 stopWalking()

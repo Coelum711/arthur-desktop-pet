@@ -777,6 +777,57 @@
     })();
     global.ArthurDesktopCompanion.blanket = blanketWorld;
 
+    // Sore. Knocked out cold, or one fall or bump too many in ten minutes: for a few
+    // minutes after he's up he walks slowly (and limps), getting better as it wears off.
+    const soreness = (() => {
+      const WINDOW = 10 * 60 * 1000;
+      let hits = [], pace = 1, sent = 1, low = 1, from = 0, dur = 0, cause = null, walkLines = 0, walkSaidAt = 0;
+      const say = (list, ms=3000) => { if (runtime.state !== 'sleep') speech.say(pick(list), ms); };
+      const apply = () => {
+        if (runtime.setWalkPace) runtime.setWalkPace(pace);
+        if (host && (Math.abs(pace - sent) >= .03 || (pace === 1 && sent !== 1))) { sent = pace; host.post({type:'walk-pace', value:+pace.toFixed(2)}); }
+      };
+      const tick = () => {
+        if (!dur) return;
+        const now = Date.now(), k = Math.min(1, (now - from) / dur);
+        pace = low + (1 - low) * k;
+        if (k >= 1) {
+          pace = 1; dur = 0; low = 1;
+          if (Math.random() < .4) say(['……好多了。', '嗯。能好好走路了。', '……腿不疼了。']);
+        } else if (pace < .8 && runtime.treadmill && walkLines < 2 && now - walkSaidAt > 90000 && Math.random() < .3) {
+          walkLines++; walkSaidAt = now;
+          say(['……别催。', '……走慢点也是走。', '……一步一步来。']);
+        }
+        apply();
+      };
+      global.setInterval(tick, 2000);
+      return {
+        get pace() { return pace; },
+        // kind: 'splat' (knocked out), 'head' (a bump on the head), 'fall' (a hard landing)
+        hurt(kind) {
+          if (runtime.state === 'sleep') return;
+          const now = Date.now();
+          hits = hits.filter(h => now - h.t < WINDOW);
+          hits.push({t:now, p:kind === 'splat' ? 3 : kind === 'head' ? 1.5 : 1});
+          const sum = hits.reduce((a, h) => a + h.p, 0);
+          if (kind !== 'splat' && sum < 4) return;
+          const target = kind === 'splat' ? .45 : Math.max(.45, .7 - (sum - 4) * .05);
+          const minutes = kind === 'splat' ? 4 + Math.random() * 2 : 3 + Math.random() * 1.5;
+          const fresh = !dur;
+          const left = dur ? Math.max(0, from + dur - now) : 0;
+          low = Math.min(pace, target); from = now; dur = Math.max(left, minutes * 60000);
+          pace = low; apply();
+          if (fresh) {
+            cause = kind; walkLines = 0;
+            const k = runtime.knockout;
+            const wait = k ? Math.max(0, k.holdUntil + k.getUpMs - performance.now()) : 0;
+            global.setTimeout(() => { if (Math.random() < .6) say(cause === 'head' ? ['……头还有点晕。我慢慢走。', '……让我缓一缓。'] : ['……嘶。腿。', '……没事。就是走路得慢一点。', '……让我缓一缓。']); }, wait + 6000);
+          }
+        }
+      };
+    })();
+    global.ArthurDesktopCompanion.sore = soreness;
+
     // Late at night with her still at the computer: a blanket, the corner of
     // the screen, and a doze. And, once, the day's grudges read out.
     let blanketLineSaid = false;
@@ -1475,6 +1526,7 @@
         const rt = this.runtime;
         noteCrime('thrown');
         rt.knock('splat');
+        if (global.ArthurDesktopCompanion.sore) global.ArthurDesktopCompanion.sore.hurt('splat');
         rt.lyingTearsUntil = performance.now() + 9000;
         const k = rt.knockout;
         const wait = k ? Math.max(0, k.holdUntil + k.getUpMs - performance.now()) : 5000;
@@ -1848,6 +1900,7 @@
           return;
         }
         runtime.knock(level);
+        if (global.ArthurDesktopCompanion.sore) global.ArthurDesktopCompanion.sore.hurt(level === 'splat' ? 'splat' : 'head');
         if (quiet) return;
         // Already cross with her (or only just made up): being knocked about again counts.
         if (this.grudge && (this.grudge.active() || this.grudge.wary('thrown'))) {
@@ -2603,7 +2656,7 @@
       glasses:mode => runtime.setGlasses(mode),
       outfit:(mode, until) => wardrobe.wear(mode, until),
       outfitExpired:() => { wardrobe.wear('auto', null); wardrobe.expired(); },
-      thrown:() => lines.thrown(),
+      thrown:() => { if (global.ArthurDesktopCompanion.sore) global.ArthurDesktopCompanion.sore.hurt('fall'); lines.thrown(); },
       walkRate:rate => runtime.setWalkRate(rate),
       kv:json => { memo.load(json); },
       idleFor:seconds => global.ArthurDesktopCompanion.night(Number(seconds) || 0),
@@ -2662,7 +2715,13 @@
       stranded:(on, rescued) => {
         const sp = global.ArthurDesktopCompanion.speech;
         global.clearInterval(runtime._strandedTimer);
+        global.clearTimeout(runtime._strandedCalm);
+        // Stuck up high (wanting down for his things): frightened at first; after
+        // that only while he's at the edge looking down (the tail with it). Back in
+        // the middle he's just stuck, not scared.
+        runtime.stuckHigh = !!on;
         runtime.worried = !!on;
+        if (on) runtime._strandedCalm = global.setTimeout(() => { if (runtime.stuckHigh && !runtime.held) runtime.worried = false; }, (12 + Math.random() * 8) * 1000);
         if (!on) runtime.edgeFear = false;
         if (on) {
           sp.say(pick(['……等等。这儿怎么这么高。', '下、下不去了……', '我刚才是怎么上来的……']), 4000);
@@ -2718,6 +2777,7 @@
       knock:(level, quiet) => lines.knocked(runtime, level, quiet),
       // Came down from far too high: in a heap on the floor, face hidden.
       hardLanding:() => {
+        if (global.ArthurDesktopCompanion.sore) global.ArthurDesktopCompanion.sore.hurt('fall');
         if (lines.traumaLanding && lines.traumaLanding()) return true;
         // How long he sits there is anyone's guess: mostly a few seconds, sometimes a
         // good while. Now and then it hurt enough that he cries (always behind his hands).

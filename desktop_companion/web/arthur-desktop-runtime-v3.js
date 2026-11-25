@@ -2057,7 +2057,7 @@
         if (el && el.style.translate !== faceShift) el.style.translate = faceShift;
       });
       // Frightened: the tail tucks down between his legs, like a scared cat's.
-      const tuckOn = (this.worried || this.scaredHigh) && !lying && this.gripZone() !== 'tail';
+      const tuckOn = (this.worried || this.scaredHigh || (this.stuckHigh && this.edgeFear)) && !lying && this.gripZone() !== 'tail';
       this._tuckK = clamp((this._tuckK || 0) + (tuckOn ? .08 : -.1), 0, 1);
       if (this._tuckK > 0) {
         const k = this._tuckK, t = this.TAIL_TUCK || {root:[60, -90, -100], mid:100, tip:140, scale:.5};
@@ -3179,10 +3179,21 @@
       const next = Math.max(.3, Math.min(3, Number(rate) || 1));
       if (this.treadmill) {
         const now = nowMs();
-        const phase = (now - this.treadmill.startedAt) / 1000 * 8.6 * (this.walkRate || 1);
-        this.treadmill.startedAt = now - phase / (8.6 * next) * 1000;
+        const pace = this.walkPace || 1;
+        const phase = (now - this.treadmill.startedAt) / 1000 * 8.6 * (this.walkRate || 1) * pace;
+        this.treadmill.startedAt = now - phase / (8.6 * next * pace) * 1000;
       }
       this.walkRate = next;
+    }
+    // Sore (too many falls, a knock on the head): slower steps, and a limp.
+    setWalkPace(pace=1) {
+      const next = Math.max(.3, Math.min(1, Number(pace) || 1));
+      if (this.treadmill) {
+        const now = nowMs(), rate = this.walkRate || 1;
+        const phase = (now - this.treadmill.startedAt) / 1000 * 8.6 * rate * (this.walkPace || 1);
+        this.treadmill.startedAt = now - phase / (8.6 * rate * next) * 1000;
+      }
+      this.walkPace = next;
     }
 
     // Out of breath: mouth open, shoulders heaving.
@@ -3840,7 +3851,7 @@
       }
 
       if (this.treadmill && !this._isActuallyHeld() && this.performanceMode !== 'guitar' && !walkPhase) {
-        walkPhase = (now - this.treadmill.startedAt) / 1000 * 8.6 * (this.walkRate || 1) || .001;
+        walkPhase = (now - this.treadmill.startedAt) / 1000 * 8.6 * (this.walkRate || 1) * (this.walkPace || 1) || .001;
       }
 
       if (this.jumpMotion && !this._isActuallyHeld()) {
@@ -3938,9 +3949,11 @@
       } else if (walkPhase) {
         const stride = Math.sin(walkPhase);
         const contact = Math.abs(stride);
-        this._legTransform('left', stride * 22, Math.max(0, stride) * -13);
-        this._legTransform('right', -stride * 22, Math.max(0, -stride) * -13);
-        this._appendTransform(this.q('character-motion-root'), `translateY(${contact * -11}px) rotate(${stride * 1.8}deg) scale(${1 + contact * .045},${1 - contact * .035})`);
+        // Sore: shorter steps, and he favours the right leg (dips and leans as it takes his weight).
+        const limp = Math.min(1, (1 - (this.walkPace || 1)) / .5), short = 1 - limp * .35, onSore = Math.max(0, -stride) * limp;
+        this._legTransform('left', stride * 22 * short, Math.max(0, stride) * -13 * short);
+        this._legTransform('right', -stride * 22 * short, Math.max(0, -stride) * -13 * short * (1 - limp * .5));
+        this._appendTransform(this.q('character-motion-root'), `translateY(${(contact * -11 * short + onSore * 7).toFixed(2)}px) rotate(${(stride * 1.8 + onSore * 3.5).toFixed(2)}deg) scale(${1 + contact * .045},${1 - contact * .035})`);
         this._appendTransform(this.q('motion-head-root'), `translateY(${contact * 3}px) rotate(${-stride * 1.15}deg)`);
         this._appendTransform(this.q('motion-hand-left'), `translateY(${stride * 10}px)`);
         this._appendTransform(this.q('motion-hand-right'), `translateY(${-stride * 10}px)`);
