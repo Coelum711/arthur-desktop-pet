@@ -339,6 +339,43 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     private var excitedClimb = false
     private var stranded = false
     private var rescuedPending = false
+    /// Climbed of his own accord higher than he'd dare come down from (now and then:
+    /// mostly he knows his limits). At first he doesn't notice: he sits (minutes or
+    /// hours), gets up, strolls, sits again. Getting up now and then, or strolling to
+    /// the end and looking down, it dawns on him; he paces, looks over
+    /// both ends a few times, won't jump, and is stuck. The edge's height while it lasts.
+    private var overreachY: CGFloat?
+    private var overreachAt: CFTimeInterval = 0
+    private var overreachRealised = false
+    private var overreachPeeks = 0
+    /// The too-high edge he's already made up his mind about (brave enough, or not).
+    private var highCheckedY: CGFloat?
+    private var overreachClimbed = false     // got up there by climbing (his own doing)
+    private var overreachGone = false        // the way down went (windows under him closed)
+    /// Set down up there by her: he knows where he is from the start.
+    private var placedAt: CFTimeInterval?
+    /// On an edge too high for him, however he got there (climbed past it, set down
+    /// there, or the windows under it closed): it could go either way. He works up the
+    /// nerve and jumps in the end, or he doesn't and is stuck.
+    private func weighHighEdge(_ l: Ledge, now: CFTimeInterval) {
+        guard l.kind == .window, highCheckedY.map({ abs($0 - l.y) >= 3 }) ?? true, let feet = feetOnScreen() else { return }
+        guard tooHighForComfort(l, x: feet.x) else { return }
+        highCheckedY = l.y
+        let placed = placedAt.map { now - $0 < 120 } ?? false
+        let brave = Double.random(in: 0..<1) < 0.5
+        NSLog("Arthur on a high edge (%@): %@", placed ? "set down" : "under him gone", brave ? "will work up the nerve" : "won't jump")
+        guard !brave else { return }
+        overreachY = l.y; overreachPeeks = 0; overreachRealised = false; overreachAt = now; overreachClimbed = false; overreachGone = !placed
+        if placed { realiseOverreach() }
+    }
+    private var overreached: Bool { if let y = overreachY, let l = ledge, abs(l.y - y) < 3 { return true }; return false }
+    /// Too high to come down from at either end, for him (beyond 2.5 of his heights).
+    private func tooHighForComfort(_ l: Ledge, x: CGFloat) -> Bool {
+        guard l.kind == .window, l.hasDropAtEnds else { return false }
+        let (lo, hi) = span(of: l), body = bodyHeight()
+        return dropHeight(from: l, at: lo - 30) > body * 2.5 && dropHeight(from: l, at: hi + 30) > body * 2.5
+            && dropHeight(from: l, at: x) > body * 2.5
+    }
 
     /// How far he'd fall stepping off this ledge at x.
     private func dropHeight(from ledge: Ledge, at x: CGFloat) -> CGFloat {
@@ -364,6 +401,9 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     /// Her fingers are still on the trackpad (a swipe began and hasn't ended): she's
     /// holding him still, not letting go.
     private var scrollFingersDown = false
+    /// Her fingers on the trackpad right now, carrying or not (a light flick can be over
+    /// before the page asks to carry him).
+    private var trackpadFingersDown = false
     private var pendingScroll = CGPoint.zero
     private var scrollSamples: [(t: CFTimeInterval, d: CGPoint)] = []
     /// Carried about: which app's window is under him (its name only, never titles or
@@ -420,7 +460,12 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     private var scrollMonitors: [Any] = []
     private func watchScrolls() {
         let handle: (NSEvent) -> Void = { [weak self] e in
-            guard let self, self.cradleScroll, case .dragging = self.motion else { return }
+            guard let self else { return }
+            if e.momentumPhase.isEmpty {
+                if e.phase == .began || e.phase == .changed || e.phase == .stationary || e.phase == .mayBegin { self.trackpadFingersDown = true }
+                if e.phase == .ended || e.phase == .cancelled || e.phase.isEmpty { self.trackpadFingersDown = false }
+            } else { self.trackpadFingersDown = false }
+            guard self.cradleScroll, case .dragging = self.motion else { return }
             if !e.momentumPhase.isEmpty {
                 // A hard flick at the end of the swipe: she's thrown him out of her arms.
                 if e.momentumPhase == .began {
@@ -428,7 +473,11 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
                     let recent = self.scrollSamples.filter { now - $0.t < 0.1 }
                     let sum = recent.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.d.x, y: $0.y + $1.d.y) }
                     let v = CGPoint(x: sum.x / 0.1, y: sum.y / 0.1)
-                    if hypot(v.x, v.y) > 1600 { self.throwFromArms(vx: v.x, vyUp: v.y) }
+                    // Mostly upwards is play, even a brisk one (too high and he says so); only
+                    // a really hard fling, or a fast one sideways or down, is being thrown.
+                    let speed = hypot(v.x, v.y), upward = v.y > 250 && v.y >= abs(v.x)
+                    if speed > 3600 || (!upward && speed > 2400) { self.throwFromArms(vx: v.x, vyUp: v.y) }
+                    else if v.y > 250 { self.tossUp(vx: v.x, vyUp: v.y) }   // a flick upwards: tossed up, for fun
                 }
                 return
             }
@@ -497,6 +546,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     @discardableResult
     private func hopDownHere(towards dir: CGFloat = 0) -> Bool {
         guard let ledge, ledge.hasDropAtEnds, let feet = feetOnScreen(), case .resting = motion else { return false }
+        if overreached { return false }                     // it's further down than he'd jump
         let drop = dropHeight(from: ledge, at: feet.x)
         let key = "\(Int(ledge.y)):mid:\(Int(feet.x / 120))"
         let now = CACurrentMediaTime()
@@ -541,10 +591,19 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         js("window.ArthurHost && ArthurHost.edgeFear && ArthurHost.edgeFear(\(near))")
     }
 
-    private func setStranded(_ on: Bool, rescued: Bool = false) {
+    private func realiseOverreach() {
+        overreachRealised = true
+        peekUntil = CACurrentMediaTime() + Double.random(in: 1.5...3)
+        nextWanderAt = CACurrentMediaTime() + Double.random(in: 3...5)
+        js("window.ArthurHost && ArthurHost.overreach && ArthurHost.overreach('\(overreachGone ? "gone" : "high")')")
+    }
+
+    private func setStranded(_ on: Bool, rescued: Bool = false, climbed: Bool = false) {
         guard stranded != on else { return }
         stranded = on
-        js("window.ArthurHost && ArthurHost.stranded && ArthurHost.stranded(\(on), \(rescued))")
+        let selfClimbed = climbed && overreachClimbed, wayGone = climbed && overreachGone
+        if !on { overreachY = nil }
+        js("window.ArthurHost && ArthurHost.stranded && ArthurHost.stranded(\(on), \(rescued), \(selfClimbed), \(wayGone))")
     }
 
     private func updateStamina(now: CFTimeInterval, dt: CGFloat) {
@@ -654,7 +713,8 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
 
     /// He hit a wall or the ceiling at `speed`.
     private func bonk(_ speed: CGFloat) {
-        guard !hopping else { return }
+        guard !hopping, !tossed else { return }
+        if speed >= Self.dizzySpeed { betrayedIfFromArms() }
         if speed >= Self.splatSpeed {
             splatOnLanding = true
             js("window.ArthurHost && ArthurHost.knock && ArthurHost.knock('dizzy', true)")
@@ -1690,6 +1750,9 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     private func beginCarry(cradle: Bool, scroll: Bool = false) {
         let mouse = NSEvent.mouseLocation
         gentleDescent = false
+        tossed = false                              // caught on the way down
+        fromArms = false
+        overreachY = nil
         dragSamples = [(CACurrentMediaTime(), mouse)]
         carried = true
         supportLost = false
@@ -1721,19 +1784,42 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         panel.ignoresMouseEvents = false
         cradleDrag = cradle
         cradleScroll = scroll
-        scrollFingersDown = scroll                 // the swipe that started this is still going
+        scrollFingersDown = scroll && trackpadFingersDown   // the swipe that started this, if it's still going
         lastScrollAt = CACurrentMediaTime()
         lastOverApp = nil; nextOverCheck = 0
         rockSamples.removeAll(); nextRockReport = 0
     }
 
     /// Out of her arms with a fling: he goes flying, and he'll remember it.
+    /// Tossed up out of her arms for fun (a light flick): up a little, down again
+    /// unhurt, never counted as a fall.
+    private var tossed = false
+    private var tossApexSent = false
+    private func tossUp(vx: CGFloat, vyUp: CGFloat) {
+        let held = CACurrentMediaTime() - dragStartedAt      // how long he was in her arms first
+        cradleScroll = false; cradleDrag = false; gentleDescent = false; pendingScroll = .zero
+        flungHard = false; splatOnLanding = false
+        tossed = true; tossApexSent = false
+        js("window.ArthurHost && ArthurHost.tossed && ArthurHost.tossed(\(String(format: "%.2f", held)))")
+        startFalling(vx: max(-300, min(300, vx * 0.3)), vy: -min(950, 380 + vyUp * 0.45))
+    }
+
+    /// Flung out of her arms and still in the air: into a wall hard enough for stars
+    /// and he holds it against her arms; down unhurt, or a long way down, could be her
+    /// hand slipping (costs a little). Swinging him, or a quick hug, isn't throwing him.
+    private var fromArms = false
+    private func betrayedIfFromArms() {
+        guard fromArms else { return }
+        fromArms = false
+        js("window.ArthurHost && ArthurHost.armsBetrayed && ArthurHost.armsBetrayed()")
+    }
     private func throwFromArms(vx: CGFloat, vyUp: CGFloat) {
         let cap: CGFloat = 2600
         let x = max(-cap, min(cap, vx)), y = max(-cap, min(cap, vyUp))
         cradleScroll = false; cradleDrag = false; gentleDescent = false; pendingScroll = .zero
         flungHard = true
-        js("window.ArthurHost && ArthurHost.armsBetrayed && ArthurHost.armsBetrayed()")
+        fromArms = true                             // whether that was a betrayal depends on how he comes down
+        js("window.ArthurHost && ArthurHost.flungFromArms && ArthurHost.flungFromArms()")
         js("window.ArthurHost && ArthurHost.dropped && ArthurHost.dropped(\(String(format: "%.2f", dragMaxLift)), true, \(String(format: "%.2f", CACurrentMediaTime() - dragStartedAt)))")
         startFalling(vx: x, vy: -y)
     }
@@ -1749,7 +1835,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         vx = max(-cap, min(cap, vx)); vy = max(-cap, min(cap, vy))
         if cradleDrag {
             // A right-button carry: let go gently, or flung out of her arms.
-            if hypot(vx, vy) > 1100 { dragSamples = []; throwFromArms(vx: vx, vyUp: -vy); return }
+            if hypot(vx, vy) > 1800 { dragSamples = []; throwFromArms(vx: vx, vyUp: -vy); return }
             vx = 0; vy = 0; gentleDescent = true
         }
         flungHard = hypot(vx, vy) > 1100
@@ -1791,6 +1877,9 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         let floated = supportLost
         let gentle = gentleDescent
         gentleDescent = false
+        let wasTossed = tossed
+        tossed = false
+        defer { fromArms = false }
         cradleDrag = false
         if braveDropPending {
             braveDropPending = false
@@ -1800,6 +1889,9 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         setFloating(false)
         if floated {
             // Drifted down under his umbrella: no harm done.
+        } else if wasTossed {
+            splatOnLanding = false; flungHard = false
+            js("window.ArthurHost && ArthurHost.tossLanded && ArthurHost.tossLanded(\(String(format: "%.2f", fell / bodyHeight())))")
         } else if gentle {
             splatOnLanding = false; flungHard = false
             js("window.ArthurHost && ArthurHost.setDown && ArthurHost.setDown('gentle')")
@@ -1810,13 +1902,18 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         } else if fell > bodyHeight() * 2.8 {   // most of the screen, for him
             // A long way down: he lands in a heap, legs splayed, face in his hands.
             flungHard = false
+            if fromArms { fromArms = false; js("window.ArthurHost && ArthurHost.armsSlipped && ArthurHost.armsSlipped(0, true)") }
             js("window.ArthurHost && ArthurHost.hardLanding && ArthurHost.hardLanding()")
+        } else if flungHard && fromArms {
+            flungHard = false
+            js("window.ArthurHost && ArthurHost.outOfArms && ArthurHost.outOfArms()")   // unhurt
         } else if flungHard {
             flungHard = false
             js("window.ArthurHost && ArthurHost.thrown && ArthurHost.thrown()")
         } else if carried {
             js("window.ArthurHost && ArthurHost.setDown && ArthurHost.setDown('\(setDownKind(target: target, x: x))')")
         }
+        placedAt = carried && target.kind == .window ? CACurrentMediaTime() : nil
         carried = false
         if leaveWhenGrounded {
             if target.kind != .window { leaveWhenGrounded = false; beginExit() } else { dropThrough() }
@@ -1842,14 +1939,22 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             ?? NSScreen.main?.frame ?? panel.frame
     }
 
-    private func beginExit() {
+    private func beginExit(tries: Int = 0) {
         let screen = screenUnderFeet()
         let feetX = feetOnScreen()?.x ?? panel.frame.midX
         let direction: CGFloat = feetX > screen.midX ? 1 : -1
         prefs.awaySide = Double(direction)
         js("window.ArthurHost ? ArthurHost.walk(\(direction > 0 ? 1 : -1)) : false") { [weak self] ok in
             guard let self else { return }
-            if (ok as? Bool) == true { self.motion = .leaving(direction: direction) } else { self.finishExit() }
+            if (ok as? Bool) == true { self.motion = .leaving(direction: direction); return }
+            // Busy (still getting up from a fall, dizzy...): he walks off once he can,
+            // rather than vanishing where he stands. Ten seconds at most.
+            if tries < 14, self.pendingAwayUntil != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                    guard let self, self.pendingAwayUntil != nil, case .resting = self.motion else { return }
+                    self.beginExit(tries: tries + 1)
+                }
+            } else { self.finishExit() }
         }
     }
 
@@ -1935,14 +2040,33 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
 
     private func maybeWander(now: CFTimeInterval) {
         // Stuck up high only while he wanted down (after his things); once that's over he just lives up here.
-        if stranded, itemState == nil, cornerSeekUntil == nil, case .resting = motion { setStranded(false) }
+        if overreachY != nil, !overreached { overreachY = nil }            // somewhere else now
+        // A way down turned up (a window opened under him): not stuck after all.
+        if overreached, let l = ledge, let feet = feetOnScreen(), !tooHighForComfort(l, x: feet.x) { overreachY = nil; highCheckedY = nil }
+        if let l = ledge, itemState == nil, !stranded, case .resting = motion { weighHighEdge(l, now: now) }
+        if let y = highCheckedY, let l = ledge, abs(l.y - y) >= 3 { highCheckedY = nil }
+        if stranded, itemState == nil, cornerSeekUntil == nil, !overreached, case .resting = motion { setStranded(false) }
         guard itemState == nil, !stranded, cornerSeekUntil == nil else { return }   // busy with his things, stuck up high, or off to his corner
         guard prefs.wanders, now >= nextWanderAt, let ledge else { return }
         // Seated: stay put until he decides to get up.
         if pageSeated {
             guard let until = sittingUntil, now >= until else { return }
             sit(false)
+            // Up again: now and then a look down, and it dawns on him. Otherwise he strolls about and sits again.
+            if overreached, !overreachRealised, Double.random(in: 0..<1) < 0.35 { realiseOverreach(); return }
             nextWanderAt = now + Double.random(in: 3...8)
+            return
+        }
+        // Too high, and it's dawned on him: up and down the edge, to one end and the other.
+        if overreached, overreachRealised, pageCanWander, let feet = feetOnScreen() {
+            let (lo, hi) = span(of: ledge)
+            let dir: CGFloat = feet.x - lo < hi - feet.x ? 1 : -1      // the far end
+            let target = dir > 0 ? hi + 40 : lo - 40
+            nextWanderAt = now + Double.random(in: 4...9)
+            js("window.ArthurHost ? ArthurHost.walk(\(dir > 0 ? 1 : -1)) : false") { [weak self] ok in
+                guard let self, (ok as? Bool) == true, case .resting = self.motion else { return }
+                self.motion = .walking(targetX: target, direction: dir)
+            }
             return
         }
         // A window edge a little above and within reach: up he goes. One step at a
@@ -1976,7 +2100,13 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         let sitChance: Double = ledge.kind == .window ? 0.6 : (ledge.kind == .dock ? 0.35 : 0.2)
         if pageCanSit, Double.random(in: 0...1) < sitChance {
             nextWanderAt = now + Double.random(in: 14...45)
-            sit(true, for: 45...200)
+            if overreached, !overreachRealised {
+                // Up here with a view, none the wiser: a few minutes, or a few hours.
+                let secs = exp(Double.random(in: log(180.0)...log(3 * 3600.0)))
+                sit(true, for: secs...(secs + 1))
+            } else {
+                sit(true, for: 45...200)
+            }
             return
         }
         guard pageCanWander, let feet = feetOnScreen() else { return }
@@ -2005,12 +2135,14 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         let maxRise = panel.frame.height * 0.75
         let reach = 420 * max(zoom, 0.5)
         let margin: CGFloat = 36
+        let bold = Double.random(in: 0..<1) < 0.15        // now and then he goes higher than he should
         let options = ledges().compactMap { l -> (Ledge, CGFloat)? in
             guard l.kind == .window, l.maxX - l.minX >= margin * 2 + 20 else { return nil }
             let rise = l.y - current.y
             guard rise > 30, rise <= maxRise else { return nil }
             let x = min(max(feet.x, l.minX + margin), l.maxX - margin)
             guard abs(x - feet.x) <= reach, headroom(on: l, at: x) else { return nil }
+            if !bold, tooHighForComfort(l, x: x) { return nil }
             return (l, x)
         }
         // The nearest step up, not the tallest leap.
@@ -2026,6 +2158,13 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         stamina -= 0.08                     // climbing is tiring
         excitedClimb = false
         hopAimY = target.y
+        if tooHighForComfort(target, x: landX) {
+            // Past what he'd dare: up there he'll either find the nerve in the end, or not.
+            highCheckedY = target.y
+            let brave = Double.random(in: 0..<1) < 0.35
+            NSLog("Arthur climbed higher than he dares (%.0f): %@", target.y, brave ? "will work up the nerve" : "won't jump")
+            if !brave { overreachY = target.y; overreachPeeks = 0; overreachRealised = false; overreachAt = CACurrentMediaTime(); overreachClimbed = true; overreachGone = false }
+        }
         startFalling(vx: (aimX - feet.x) / flight, vy: -up, hop: true)
         return true
     }
@@ -2119,7 +2258,11 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         if hypot(m.x - lastMouse.x, m.y - lastMouse.y) > 1 { lastMouse = m; lastMouseMoveAt = now }
         if now >= nextIdleReport {
             nextIdleReport = now + 15
-            js("window.ArthurHost && ArthurHost.idleFor && ArthurHost.idleFor(\(Int(now - lastMouseMoveAt)))")
+            // Mouse idle (as before), any input at all (keyboard too, no permission needed),
+            // and whether he's on screen (not sent away, not hidden).
+            let anyInput = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            let here = !prefs.hidden && prefs.awayUntil == nil
+            js("window.ArthurHost && ArthurHost.idleFor && ArthurHost.idleFor(\(Int(now - lastMouseMoveAt)), \(Int(anyInput)), \(here))")
         }
         updateItem(now: now, dt: dt)
         updateGift(dt: dt)
@@ -2181,6 +2324,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             vy += Self.gravity * dt
             if supportLost && vy > 240 { vy = 240; setFloating(true) }   // umbrella up
             if gentleDescent && vy > 300 { vy = 300 }                    // lowered in her arms
+            if tossed && vy > 650 { vy = 650 }                           // tossed for fun: never a hard landing
             if !hopping { vx *= max(0, 1 - 0.35 * dt) }   // a little air drag (not on his own jumps)
             var nextX = feet.x + vx * dt
             let nextY = feet.y - vy * dt
@@ -2198,6 +2342,12 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             let ceiling = NSScreen.screens.first { $0.frame.minX <= feet.x && feet.x <= $0.frame.maxX }?.visibleFrame.maxY ?? screen.maxY
             if vy < 0, headTop - vy * dt > ceiling { bonk(-vy); vy = 0 }
             fallPeakY = max(fallPeakY, feet.y)
+            // Tossed: at the top, how far is it down (in his own heights)?
+            if tossed, !tossApexSent, vy >= 0 {
+                tossApexSent = true
+                let ground = ledge(below: feet.y - 1, at: feet.x)?.y ?? (NSScreen.screens.map(\.visibleFrame.minY).min() ?? 0)
+                js("window.ArthurHost && ArthurHost.tossApex && ArthurHost.tossApex(\(String(format: "%.2f", (feet.y - ground) / bodyHeight())))")
+            }
             var under = vy > 0 ? ledge(below: feet.y, at: nextX) : nil
             if let u = under, let through = dropThroughY, abs(u.y - through) < 3 { under = ledge(below: through - 4, at: nextX) }
             if vy > 0, let target = under, nextY <= target.y {
@@ -2240,9 +2390,21 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
                 panel.setFrameOrigin(NSPoint(x: panel.frame.minX + step, y: panel.frame.minY))
             } else if x < ledge.minX + 4 || x > ledge.maxX - 4 {
                 js("window.ArthurHost && ArthurHost.stop()")
-                if ledge.hasDropAtEnds && tooHighToDrop(ledge, at: x < ledge.minX + 4 ? ledge.minX - 30 : ledge.maxX + 30) {
+                if ledge.hasDropAtEnds && (overreached || tooHighToDrop(ledge, at: x < ledge.minX + 4 ? ledge.minX - 30 : ledge.maxX + 30)) {
                     motion = .resting
-                    if itemState != nil || cornerSeekUntil != nil {
+                    if overreached {
+                        // Over the edge again: still too far. After a few looks, he's stuck.
+                        fleeing = false
+                        if !overreachRealised { realiseOverreach() }
+                        overreachPeeks += 1
+                        if overreachPeeks >= Int.random(in: 3...5) {
+                            setStranded(true, climbed: true)
+                        } else {
+                            peekUntil = now + Double.random(in: 1.5...3)
+                            nextWanderAt = max(nextWanderAt, now + Double.random(in: 3...6))
+                            rememberPosition()
+                        }
+                    } else if itemState != nil || cornerSeekUntil != nil {
                         fleeing = false
                         setStranded(true)          // wants down, peers over the edge, and won't (yet)
                     } else {
@@ -2423,6 +2585,21 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         menu.addItem(NSMenuItem(title: "退出桌宠", action: #selector(quit), keyEquivalent: "q"))
 
         for item in menu.items where item.action != nil { item.target = self }
+    }
+
+    // Her pointer resting on 'quit' (or 'hide') in the paw menu: he notices.
+    private var menuHovered: String?
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        var what: String?
+        if item?.action == #selector(quit) { what = "quit" }
+        else if item?.action == #selector(toggleVisible), panel.isVisible { what = "hide" }
+        guard what != menuHovered else { return }
+        menuHovered = what
+        if let what { js("window.ArthurHost && ArthurHost.menuHover && ArthurHost.menuHover('\(what)')") }
+    }
+    func menuDidClose(_ menu: NSMenu) {
+        menuHovered = nil
+        js("window.ArthurHost && ArthurHost.menuHover && ArthurHost.menuHover('closed')")
     }
 
     private func sectionHeader(_ title: String) -> NSMenuItem {

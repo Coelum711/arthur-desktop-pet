@@ -320,6 +320,10 @@
       noteCrime('stolen');
       grudge.provoked('stolen');
       runtime.stolen = item;
+      runtime._unreachableFor = null;     // a new theft, even of the same thing
+      // Out of his pockets until it's back: written down, so an app restart (which loses
+      // the thing lying on the desktop) can't lose it for good.
+      memo.data.stolenOut = {id:item.id, icon:item.icon, name:item.name, about:item.about}; memo.save();
       runtime.putBlanketAway && runtime.putBlanketAway();
       if (host) host.post({type:'steal-start', id:item.id, icon:item.icon, name:item.name});
       // Whatever he was doing, he drops it and goes after her.
@@ -413,6 +417,7 @@
     };
     const itemBack = (how) => {
       stopChase();
+      if (memo.data.stolenOut) { delete memo.data.stolenOut; memo.save(); }
       endBaiting();
       if (runtime._chasePaused && how === 'returned') {
         runtime._chasePaused = false;
@@ -452,6 +457,7 @@
     // Hugs: how he takes one depends on how many today, and on the moment.
     runtime.onCradle = phase => {
       if (phase === 'down') { runtime.cradleMood = null; lines.chainDown(); return; }
+      if (phase === 'quick') { lines._quickCradle = true; return; }
       if (phase !== 'start') return;
       const inRow = lines.liftChain();
       if (global.ArthurDesktopCompanion.blanket) global.ArthurDesktopCompanion.blanket.slip(true);
@@ -461,7 +467,12 @@
       if (runtime.cradle) { runtime.cradle.style = heldStyle(true); lines._lastCradleStyle = runtime.cradle.style; }
       if (runtime.cradleMood === 'panic') speech.say(pick(['放我下来！不要碰我！', '不要——！放开我！', '……呜……放我下来……']), 3200);
       else if (runtime.cradleMood === 'tense') speech.say(pick(['……放我下来。', '……别扔。', '……慢点。']), 3000);
-      else if (inRow >= 3 && Math.random() < .6) { lines.cradleStart(true); speech.say(pick(LIFT_CHAIN.cradle), 3000); }
+      else if (inRow >= 3 && Math.random() < .6) {
+        lines.cradleStart(true);
+        // As with his first word: wait a beat, in case it's only a quick scoop.
+        global.clearTimeout(lines._cradleLineTimer);
+        lines._cradleLineTimer = global.setTimeout(() => { if (runtime.cradle && !runtime.cradle.quick) speech.say(pick(LIFT_CHAIN.cradle), 3000); }, 900);
+      }
       else lines.cradleStart();
     };
     // A hug held on: his mood moves on as it goes (checked twice a second).
@@ -511,6 +522,7 @@
       const prev = runtime._hugRun, nowMs = Date.now();
       const run = runtime._hugRun = prev && prev.releasedAt && nowMs - prev.releasedAt < 90000
         ? Object.assign(prev, {n:prev.n + 1, releasedAt:0}) : {n:1, releasedAt:0};
+      dayNote('hug');
       // Now and then, shy, he ducks out of it altogether (no harm done). Not in a run.
       if (run.n === 1 && warmthLevel() >= .6 && Math.random() < .15) {
         runtime.hugUntil = 0; runtime._hugRefused = true;
@@ -571,6 +583,39 @@
     chatter.grudge = grudge;
     lines.grudge = grudge;
     pokeMenu.grudge = grudge;
+    // The root of his tail: the cat in him answers before he can stop it (a yowl, fur
+    // on end, a jump), and then he's mortified. Again and again, and it's war.
+    let baseHits = [];
+    const tailBasePoke = () => {
+      const now = Date.now();
+      if (runtime.blanket) return;                     // under the blanket: nothing reaches him
+      if (runtime.state === 'sleep') {
+        if (runtime.stir) runtime.stir(2600);
+        speech.say(pick(['……喵……', '……唔……别……']), 2200, {asleep:true});
+        return;
+      }
+      baseHits = baseHits.filter(t => now - t < 30000).concat(now);
+      dayNote('prank');
+      const n = baseHits.length;
+      if (typeof runtime.jump === 'function') runtime.jump({height:n === 1 ? 190 : 140, duration:640});
+      runtime.tailPuffUntil = performance.now() + 2200;
+      runtime.squeezeUntil = Math.max(runtime.squeezeUntil || 0, performance.now() + 900);
+      if (typeof runtime.fluster === 'function') runtime.fluster(2600, 'tail-base');
+      if (now - (runtime._baseSaidAt || 0) < 1200) return;
+      runtime._baseSaidAt = now;
+      if (n <= 2 && warmthLevel() >= .8 && Math.random() < .25) {
+        speech.say(pick(['……喵。', '……！']), 1400);
+        global.setTimeout(() => speech.say(pick(['……不、不许听见。', '……适可而止。'])), 1400);
+      } else if (n === 1) {
+        speech.say(pick(['喵——！！', '喵呜！！', '喵嗷——！']), 1400);
+        global.setTimeout(() => speech.say(pick(['……刚才什么都没有发生。', '……那不是我的声音。', '你、你往哪儿戳呢！！', '……不许笑。'])), 1500);
+      } else if (n === 2) {
+        speech.say(pick(['喵！！……可恶！', '别、别碰那儿！！', '……喵！你还来？！']));
+      } else {
+        if (n === 3) noteCrime('tailbase');
+        speech.say(pick(['……再碰我就咬你。', '你是故意的。你绝对是故意的。', '喵——！……你给我等着！']));
+      }
+    };
     // Tapping frantically at the envelope in his hand: it counts as read, and he yells.
     const reactToZone = runtime._reactToZone.bind(runtime);
     let letterTaps = [];
@@ -587,6 +632,7 @@
         if (runtime.takeNote()) speech.say(pick(['……那是之前写的。', '看完了就扔掉。', '……字写得急，别挑剔。', '嗯。就那样。']), 3000);
         return;
       }       // off it hops; he carries on as if nothing happened
+      if (zone === 'tail-base') { tailBasePoke(); return; }
       if (zone === 'crotch' && runtime.blanket) return;   // under the blanket he doesn't feel a thing, or notice
       if (zone === 'crotch') {
         if (Date.now() - (runtime._crotchSaidAt || 0) > 1500) noteCrime('crotch');
@@ -828,6 +874,141 @@
     })();
     global.ArthurDesktopCompanion.sore = soreness;
 
+    // The morning after. The first time she's about in a new day, now and then he says
+    // what yesterday was like, if it stood out: measured against the days before it.
+    const MORNING_AFTER = {
+      rough:['我不知道你为什么会对我那么的……暴力。我还记得昨天的事情，你最好祈祷没人会那么对待你。',
+        '……昨天的事，我一件一件都记着。', '……今天你要是再那样摔我，我就搬走。我说真的。'],
+      prankOdd:['……你昨天好奇怪。一直在对我恶作剧，到底怎么了？', '……昨天你是怎么回事。平时不这样的。出什么事了吗？'],
+      prankUsual:['我就知道你又要干那些恶作剧。', '……早。今天打算怎么折腾我？先说清楚，我好有个准备。'],
+      prank:['……昨天你戳了我多少次，你自己数过吗？我数过。'],
+      hug:['拥抱……吗。我一向不做这个，只是你太粘人了。', '……昨天抱了那么多次。今天不会也这样吧。'],
+      kind:['在你的电脑上生活其实不差嘛……啊，别误会，没有喜欢跟你呆在一起的意思。', '……昨天过得还行。……谢谢。']
+    };
+    function morningPick() {
+      const days = memo.data.days || {}, today = dayKey(), yKey = dayKey(Date.now() - 24 * 3600 * 1000);
+      const y = days[yKey];
+      if (!y) return null;
+      const before = Object.keys(days).filter(k => k !== today && k !== yKey).map(k => days[k]);
+      const known = before.length >= 2;
+      const mean = f => before.reduce((a, d) => a + f(d), 0) / Math.max(1, before.length);
+      const prankMean = mean(d => d.prank || 0), badMean = mean(d => (d.prank || 0) + (d.rough || 0));
+      const prank = y.prank || 0, rough = y.rough || 0, hug = y.hug || 0, kind = y.kind || 0;
+      if (rough >= 5 && rough >= prank * .5) return 'rough';
+      if (known && badMean >= 8 && prank + rough >= 5) return 'prankUsual';
+      if (prank >= 8) return !known ? 'prank' : prankMean < 3 ? 'prankOdd' : prankMean >= 6 ? 'prankUsual' : 'prank';
+      if (hug >= 6 && hug >= kind * .5) return 'hug';
+      if (kind >= 8 && kind > (prank + rough) * 2) return 'kind';
+      return null;
+    }
+    global.ArthurDesktopCompanion.morningPick = morningPick;
+    // She was gone a long while (no keyboard or mouse for 20 minutes or more) and he
+    // stayed on screen the whole time: when she's back, he asks where she went.
+    let gone = null;             // {since, left}  left: he wasn't on screen at some point
+    global.ArthurDesktopCompanion.welcomeBack = (idle, here) => {
+      const now = Date.now();
+      if (idle >= 20 * 60) {
+        if (!gone) gone = {since:now - idle * 1000, left:false};
+        if (!here) gone.left = true;
+        return;
+      }
+      if (!gone || idle > 60) { if (gone && !here) gone.left = true; return; }
+      const g = gone; gone = null;
+      const minutes = (now - g.since) / 60000;
+      if (g.left || !here || minutes > 6 * 60) return;
+      if (runtime.state === 'sleep' || runtime.held || runtime.hostCarry || runtime.cradle || runtime.knockout) return;
+      if (runtime.stuckHigh) return;                              // stuck up high: he has other things to say
+      if (now - (runtime._greetedAt || 0) < 60000) return;      // just said good morning
+      if (Math.random() > .8) return;
+      runtime._greetedAt = now;
+      const cross = !!(pokeMenu.grudge && pokeMenu.grudge.active());
+      global.setTimeout(() => speech.say(pick(cross ? ['……哼。还知道回来。']
+        : minutes > 120 ? ['……这么久。去哪了？', '……去哪了。一走就是半天。'] : ['……去哪了。', '……回来了？', '……你去哪了。']), 3200), 1500 + Math.random() * 2000);
+    };
+    // The paw menu: her pointer on 'quit' and he asks, at most once a day. If she then
+    // really did close him, the next time he's opened he may say something about it.
+    const MENU_LINES = {
+      quit:['……你要关掉我吗。……不，没什么意见。只是那边挺黑的。……你还会再打开的吧？', '你该不会是要关掉我吧。……告诉我不是。'],
+      hide:['……要我躲起来？', '……躲到后面去？行吧。'],
+      reopened:['……回来了。……那边确实挺黑的。', '……你回来了。……嗯。我就知道。']
+    };
+    let menuClearTimer = null;
+    global.ArthurDesktopCompanion.menuHover = what => {
+      const today = new Date().toDateString();
+      if (what === 'closed') {
+        // Still here a moment after the menu closed: she didn't quit after all.
+        global.clearTimeout(menuClearTimer);
+        menuClearTimer = global.setTimeout(() => { if (memo.data.askedReopen) { delete memo.data.askedReopen; memo.save(); } }, 1500);
+        return;
+      }
+      if (runtime.state === 'sleep' || runtime.held || runtime.hostCarry) return;
+      const said = memo.data.menuSaid && memo.data.menuSaid.day === today ? memo.data.menuSaid : (memo.data.menuSaid = {day:today});
+      if (said[what] || Math.random() > (what === 'quit' ? .6 : .4)) return;
+      said[what] = true;
+      speech.say(pick(MENU_LINES[what]), what === 'quit' ? 6500 : 3000, {force:true});
+      if (what === 'quit') memo.data.askedReopen = {at:Date.now()};
+      memo.save();
+    };
+    global.ArthurDesktopCompanion.menuReopened = () => {
+      const a = memo.data.askedReopen;
+      if (!a) return;
+      delete memo.data.askedReopen; memo.save();
+      if (Date.now() - a.at > 7 * 24 * 3600 * 1000 || Math.random() > .7) return;
+      global.setTimeout(() => { if (runtime.state !== 'sleep') speech.say(pick(MENU_LINES.reopened), 4000); }, 4000);
+    };
+    global.ArthurDesktopCompanion.dayLedger = () => memo.data.days || (memo.data.days = {});   // for looking from the console
+    global.setInterval(() => {
+      const key = dayKey();
+      if (memo.data.morningSaid === key || new Date().getHours() < 5) return;
+      const now = performance.now();
+      const about = now - (runtime._activeAt || -1e9) < 60000 || (runtime.pointerRest && now - runtime.pointerRest.at < 60000);
+      if (!about || runtime.state === 'sleep' || runtime.held || runtime.hostCarry || runtime.cradle || runtime.knockout || runtime.antic) return;
+      memo.data.morningSaid = key; memo.save();
+      const which = morningPick();
+      if (!which || Math.random() > .65) return;
+      runtime._greetedAt = Date.now();
+      global.setTimeout(() => { if (runtime.state !== 'sleep') speech.say(pick(MORNING_AFTER[which]), 5200); }, 2500);
+    }, 5000);
+
+    // Her cursor parked right by his head, not moving. He looks at it (he always
+    // did); after a while he wonders what she's doing: some times he keeps looking,
+    // puzzled, some times he turns away and pays it no mind until it moves. Late at
+    // night it can just be company.
+    (() => {
+      let stare = null;          // {since, next, round}
+      const say = (list, ms=2800) => speech.say(pick(list), ms);
+      global.setInterval(() => {
+        const pr = runtime.pointerRest, now = performance.now();
+        const near = runtime.attention && runtime.attention.strength > .25;
+        const busy = runtime.state === 'sleep' || runtime.held || runtime.hostCarry || runtime.cradle || runtime.antic
+          || runtime.treadmill || runtime.lookAway || runtime.knockout || runtime.performanceMode === 'guitar';
+        if (!pr || !near || busy) { if (!near || !pr) stare = null; return; }
+        if (!stare || stare.since !== pr.at) stare = {since:pr.at, next:pr.at + (120 + Math.random() * 60) * 1000, round:0};
+        if (now < stare.next) return;
+        stare.round++;
+        const h = new Date().getHours(), late = h >= 23 || h < 4;
+        const cross = !!(pokeMenu.grudge && pokeMenu.grudge.active());
+        const warm = warmthLevel();
+        // The longer it goes on, the likelier he gives up on it.
+        const pIgnore = cross ? .85 : Math.min(.9, (stare.round === 1 ? .35 : .7) - (warm - .5) * .3);
+        if (late && !cross && stare.round === 1 && Math.random() < .5) {
+          runtime.puzzledUntil = now + 1200;
+          say(['……你还没睡啊。', '……嗯。我也还没睡。', '……这么晚了。']);
+          stare.next = now + 1e9;                        // and then just the two of them
+          return;
+        }
+        if (Math.random() < pIgnore) {
+          if (typeof runtime.act === 'function') runtime.act('turnback');
+          if (Math.random() < .55) say(cross ? ['……看什么看。', '哼。'] : ['……随你。', '……我还有事。', '……你慢慢看吧。', '……莫名其妙。']);
+          stare.next = now + 1e9;                        // till the cursor moves
+        } else {
+          runtime.puzzledUntil = now + 1900;
+          if (Math.random() < .6) say(['……？', '……你在干什么。', '……这是什么新游戏吗。', '……我脸上有东西？', '……你打算一直这样？']);
+          stare.next = now + (60 + Math.random() * 60) * 1000;
+        }
+      }, 1000);
+    })();
+
     // Late at night with her still at the computer: a blanket, the corner of
     // the screen, and a doze. And, once, the day's grudges read out.
     let blanketLineSaid = false;
@@ -964,6 +1145,11 @@
     global.ArthurDesktopCompanion.itemUnreachable = () => {
       stopChase();
       const name = runtime.stolen ? runtime.stolen.name : '东西';
+      // The same thing, still not given back, just moved somewhere else out of reach:
+      // that's the one offence he's already cross about, not a new one.
+      const sameThing = runtime.stolen && runtime._unreachableFor === runtime.stolen;
+      runtime._unreachableFor = runtime.stolen || null;
+      if (grudge.active() && sameThing) { speech.say(pick(['我的' + name + '还在上面。', '……还是够不着。', '……你到底要不要还给我。']), 3000); return; }
       if (grudge.active()) { grudge.again('stolen'); return; }
       grudge.start({mild:true, cause:'stolen', line:pick(['够不着……！你给我拿下来！', '放那么高，你是故意的吧！', '……把我的' + name + '拿下来。现在。']),
         need:{kind:'return', hint:['我的' + name + '还在上面。', '……你知道该怎么做。'], done:'……还回来就好。这次原谅你。'}});
@@ -1481,6 +1667,7 @@
       repeatLift(n) {
         const rt = this.runtime, now = Date.now();
         if (n < 2 || rt.state === 'sleep') return false;
+        if (n >= 3) dayNote('prank');
         let line = null;
         if (n >= 5) {
           rt.resigned = true; this._chainLimp = true;        // no struggling: a dead weight
@@ -1684,7 +1871,14 @@
         }
       },
       dropped(maxLevel, hard, seconds=0) {
-        if (this.runtime.cradle) return;                    // set down from her arms: setDown('gentle') says it
+        if (this.runtime.cradle) {                          // set down from her arms: setDown('gentle') says it
+          // Up and straight back down (under a second): too quick to feel anything.
+          if (seconds > 0 && seconds < 1 && !this.runtime.cradleMood) {
+            this.runtime.cradle.quick = true;
+            global.clearTimeout(this._cradleLineTimer);
+          }
+          return;
+        }
         const now = Date.now();
         const d = this._drag || {said:{}};
         this._drag = null;
@@ -1858,11 +2052,18 @@
         this._cradleSaidAt = Date.now(); this._cradleHigh = false;
         if (quiet) return;
         const style = (this.runtime.cradle && this.runtime.cradle.style) || 'content';
-        speech.say(pick(HELD.start[style]), 2800);
+        // A beat first: if she puts him straight back down, he never gets to say it.
+        global.clearTimeout(this._cradleLineTimer);
+        this._cradleLineTimer = global.setTimeout(() => { if (this.runtime.cradle && !this.runtime.cradle.quick) speech.say(pick(HELD.start[style]), 2800); }, 900);
       },
       setDown(kind) {
         if (kind === 'gentle') {
           const wary = trustLevel() < .7;
+          if (this._quickCradle) {
+            this._quickCradle = false;
+            if (this.runtime.state !== 'sleep' && Math.random() < .6) speech.say(pick(['……？', '……嗯？', '……刚才那是？', '……抱了个寂寞？']), 2600);
+            return;
+          }
           kindness(.05);
           if (this.runtime.state === 'sleep') return;
           if (wary) { speech.say(pick(['……这次没扔。', '……嗯。', '……放下了。']), 3000); return; }
@@ -1883,8 +2084,8 @@
         const now = Date.now();
         if (kind === 'stroll') { rt.strollUntil = performance.now() + 1600; }
         if (kind === 'scrape') { rt.scrapeUntil = performance.now() + 1200; }
-        if (kind === 'shake') d.shakes = (d.shakes || 0) + 1;
-        if (kind === 'spin') d.spins = (d.spins || 0) + 1;
+        if (kind === 'shake') { d.shakes = (d.shakes || 0) + 1; dayNote('rough', .5); }
+        if (kind === 'spin') { d.spins = (d.spins || 0) + 1; dayNote('rough'); }
         if (now - (d.motionSaidAt || 0) < 4500 || (rt.worried && kind === 'stroll')) return;
         d.motionSaidAt = now;
         const byTail = rt.gripZone && rt.gripZone() === 'tail';
@@ -1900,6 +2101,7 @@
           return;
         }
         runtime.knock(level);
+        dayNote('rough');
         if (global.ArthurDesktopCompanion.sore) global.ArthurDesktopCompanion.sore.hurt(level === 'splat' ? 'splat' : 'head');
         if (quiet) return;
         // Already cross with her (or only just made up): being knocked about again counts.
@@ -1910,6 +2112,15 @@
           return;
         }
         const sulks = this.grudge ? this.grudge.hit(level) : false;
+        const b = this._betrayed && Date.now() - this._betrayed.at < 3000 ? this._betrayed : null;
+        this._betrayed = null;
+        if (b && !sulks) {
+          // Out of her arms and into a wall: it's her arms he thinks of.
+          const k = runtime.knockout;
+          const wait = level === 'splat' && k ? Math.max(0, k.holdUntil + k.getUpMs - (global.performance ? performance.now() : Date.now())) : 1200;
+          global.setTimeout(() => speech.say(b.line, 4000), wait + 200);
+          return;
+        }
         if (level === 'splat') {
           const k = runtime.knockout;
           const wait = k ? Math.max(0, k.holdUntil + k.getUpMs - (global.performance ? performance.now() : Date.now())) : 5000;
@@ -2034,10 +2245,24 @@
     save() { if (this.host) this.host.post({type:'kv', json:JSON.stringify(this.data)}); }};
 
   // His little book of grudges: what she did to him today. Read out late at night.
-  const CRIME_WORDS = {thrown:'把我扔出去', fairies:'吓跑我的朋友', stolen:'偷我的东西', jabs:'戳我肚子', crotch:'戳我……那里', sulks:'惹我生气'};
+  const CRIME_WORDS = {thrown:'把我扔出去', fairies:'吓跑我的朋友', stolen:'偷我的东西', jabs:'戳我肚子', crotch:'戳我……那里', tailbase:'戳我尾巴根', sulks:'惹我生气'};
   const CN = n => ['零','一','两','三','四','五','六','七','八','九','十'][n] || String(n);
   // Ordinals: 第二次, not 第两次.
   const ORD = n => n === 2 ? '二' : CN(n);
+  // What kind of day yesterday was, for the morning after: a tally per day (days
+  // start at 5 am) of pranks, rough handling, hugs and kindnesses; two weeks kept.
+  const dayKey = (ms=Date.now()) => { const d = new Date(ms - 5 * 3600 * 1000); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  let daySaveTimer = null;
+  function dayNote(kind, n=1) {
+    const days = memo.data.days || (memo.data.days = {});
+    const k = dayKey();
+    const d = days[k] || (days[k] = {prank:0, rough:0, hug:0, kind:0});
+    d[kind] = (d[kind] || 0) + n;
+    const keys = Object.keys(days);
+    if (keys.length > 14) keys.sort((a, b) => new Date(a) - new Date(b)).slice(0, keys.length - 14).forEach(x => delete days[x]);
+    if (!daySaveTimer) daySaveTimer = setTimeout(() => { daySaveTimer = null; memo.save(); }, 3000);
+  }
+  const CRIME_KIND = {thrown:'rough', fairies:'prank', stolen:'prank', baited:'prank', jabs:'prank', crotch:'prank'};
   function crimes() {
     const today = new Date().toDateString();
     if (!memo.data.crimes || memo.data.crimes.day !== today) memo.data.crimes = {day:today, read:false};
@@ -2123,7 +2348,7 @@
     if (g <= 0) return;
     t.v += g; t.gained += g; memo.save();
   }
-  function trustBreak() { const t = armsTrust(); t.v = Math.max(0, t.v - .35); memo.save(); }
+  function trustBreak(by=.35) { const t = armsTrust(); t.v = Math.max(0, t.v - by); memo.save(); }
   // Warmth: not his trust in her arms, just how fond he is right now. Each sulk wears a
   // little of it away; low, he still lets her hold him, but there's no joy in it.
   function warmthStore() { return memo.data.warmth || (memo.data.warmth = {v:1, day:'', gained:0}); }
@@ -2138,8 +2363,8 @@
     w.v += g; w.gained += g; memo.save();
   }
   // Something kind: mends both, a little.
-  function kindness(x) { trustGain(x); warmthGain(x); }
-  function noteCrime(kind) { const c = crimes(); c[kind] = (c[kind] || 0) + 1; memo.save(); }
+  function kindness(x) { trustGain(x); warmthGain(x); dayNote('kind'); }
+  function noteCrime(kind) { if (CRIME_KIND[kind]) dayNote(CRIME_KIND[kind]); const c = crimes(); c[kind] = (c[kind] || 0) + 1; memo.save(); }
 
   // What he says around his little antics, and which ones fit right now.
   // His fairy friends: the ones he's always had (mint bunny, the unicorn, the
@@ -2277,6 +2502,11 @@
       if (!st) return;
       st.timer = null;
       if (runtime.held || runtime.hostCarry) return;           // still in her hands: on letting go
+      if (runtime.stuckHigh) {                                 // can't storm off from up here
+        if (!st.stuckSaid) { st.stuckSaid = true; speech.say(pick(['……我想走都走不了。', '……等我下去了再走。哼。']), 3500); }
+        st.timer = global.setTimeout(stormLeave, 30000);
+        return;
+      }
       const away = st.away * (1 + 0.6 * st.grabs);
       host.post({type:'leave', until:Date.now() + away});
       st.sent = Date.now();
@@ -2636,6 +2866,40 @@
     };
     global.setInterval(tick, 120);
     tick();
+    // Stuck up high and asking to be taken down. If she's there and doesn't come,
+    // after a while he may grumble about it; if she's gone (no mouse or keys for
+    // five minutes), there's no one to ask, and alone up there he may cry. He can't
+    // go anywhere till someone gets him down.
+    const strandTick = () => {
+      const st = runtime._strand, sp = global.ArthurDesktopCompanion.speech;
+      if (!st || runtime.held || runtime.hostCarry || runtime.state === 'sleep' || runtime.knockout) return;
+      const now = Date.now(), up = (now - st.since) / 1000;
+      if ((runtime._inputIdle || 0) >= 300) {
+        st.alone = true;
+        if (up < 180) return;
+        if (!(runtime.cryUntil && performance.now() < runtime.cryUntil) && Math.random() < (st.cried ? .2 : .3)) {
+          st.cried = true;
+          runtime.cry((20 + Math.random() * 25) * 1000);
+          if (Math.random() < .5) sp.say(pick(['……呜。', '……有没有人……', '……我不是怕。只是……下不去。', '……好高……']), 3000, {force:true});
+        }
+        return;
+      }
+      if (st.alone) {                                       // she's back
+        st.alone = false;
+        const wasCrying = runtime.cryUntil && performance.now() < runtime.cryUntil;
+        if (wasCrying) runtime.cryUntil = performance.now() + 1400;
+        sp.say(pick(st.cried ? ['……你、你回来了。……我没哭。是灰尘。', '……你去哪了。我一直……在这上面。'] : ['……你回来了。……快把我弄下去。', '……你去哪了。我还在上面呢。']), 4000);
+        return;
+      }
+      if (up > 150 && Math.random() < .4 && now - (st.complainedAt || 0) > 50000) {
+        st.complained++; st.complainedAt = now;
+        sp.say(pick(st.complained >= 3 ? ['……行。我就在这上面待着好了。反正也没人管我。', '……要是我在这上面待到天黑，那都是你的错。']
+          : ['……我都喊了好几遍了。', '……你是没听见，还是假装没听见。', '……喂。我还在上面呢。你忘了吧。']), 4000);
+        return;
+      }
+      sp.say(pick(['……你能不能把我抱下来。', '我没有怕。我只是……在考虑最佳路线。', '……喂。帮个忙。', '下面的地板看起来好远。']), 4000);
+    };
+    global.ArthurDesktopCompanion.strandTick = strandTick;     // (for checking from the console)
     global.ArthurHost = {
       topCut:px => { runtime.topCut = Math.max(0, Number(px) || 0); },
       walk:direction => runtime.hostWalk(direction),
@@ -2657,9 +2921,70 @@
       outfit:(mode, until) => wardrobe.wear(mode, until),
       outfitExpired:() => { wardrobe.wear('auto', null); wardrobe.expired(); },
       thrown:() => { if (global.ArthurDesktopCompanion.sore) global.ArthurDesktopCompanion.sore.hurt('fall'); lines.thrown(); },
+      outOfArms:() => { if (lines.traumaLanding && lines.traumaLanding()) return; global.ArthurHost.armsSlipped(600); },
       walkRate:rate => runtime.setWalkRate(rate),
-      kv:json => { memo.load(json); },
-      idleFor:seconds => global.ArthurDesktopCompanion.night(Number(seconds) || 0),
+      kv:json => {
+        const first = !memo._loaded; memo._loaded = true; memo.load(json);
+        if (first && global.ArthurDesktopCompanion.menuReopened) global.ArthurDesktopCompanion.menuReopened();
+        // Something of his was still out when the app last closed: the thing on the
+        // desktop is gone with it, so it's back in his pocket (he went and got it).
+        if (first && memo.data.stolenOut && !runtime.stolen) global.setTimeout(() => {
+          const it = memo.data.stolenOut; delete memo.data.stolenOut; memo.save();
+          const p = global.ArthurDesktopCompanion.pockets;
+          if (p && it && it.id) p.put(it);
+        }, 3000);
+      },
+      // Tossed up out of her arms for fun, and down again unhurt. How it lands with him
+      // depends on whether he even knew he'd been picked up (held under 0.3 s: no), and
+      // on how high it went, in his own heights: under 1.5 fun, up to 3 too high, past
+      // that a real fright (tail tucked, >< in the air, legs gone when he lands; not play).
+      tossed:held => {
+        const now = Date.now(), sp = global.ArthurDesktopCompanion.speech;
+        lines._tosses = (lines._tosses || []).filter(t => now - t < 60000).concat(now);
+        lines._toss = {blind:Number(held) >= 0 && Number(held) < .3, apex:0};
+        runtime.tailFluffUntil = performance.now() + 1600;
+        global.clearTimeout(lines._cradleLineTimer);
+        if (runtime.state === 'sleep' || Math.random() > .7) return;
+        sp.say(lines._toss.blind ? '……？！' : pick(['哇——！', '……喂！', '呜哇——', '……！']), 1600);
+      },
+      tossApex:bodies => {
+        const b = Number(bodies) || 0, t = lines._toss || (lines._toss = {blind:false});
+        t.apex = b;
+        if (runtime.state === 'sleep' || b < 1.5) return;
+        const sp = global.ArthurDesktopCompanion.speech;
+        if (b >= 3) {
+          runtime.tossFright = true;
+          runtime.squeezeUntil = performance.now() + 1800;
+          sp.say(pick(['……！！', '太、太高了——！', '放、放我下去——！']), 2000, {force:true});
+        } else if (Math.random() < .6) sp.say(pick(['……太、太高了！', '喂、喂！太高了！']), 1800);
+      },
+      tossLanded:bodies => {
+        const t = lines._toss || {blind:false, apex:0}; lines._toss = null;
+        runtime.tossFright = false;
+        const b = Math.max(Number(bodies) || 0, t.apex || 0);
+        if (runtime.state === 'sleep') return;
+        const sp = global.ArthurDesktopCompanion.speech, later = (list, ms=3000, d=500) => global.setTimeout(() => sp.say(pick(list), ms), d);
+        if (b >= 3) {
+          global.ArthurHost.armsSlipped(0, true);          // her hand slipped, perhaps (it says its own words)
+          dayNote('rough');
+          if (runtime.hardLanding) runtime.hardLanding(3500 + Math.random() * 3000, {cry:false});
+          later(['……你想吓死我吗。', '……腿、腿软了。别跟我说话。', '……我的心脏还在天上。'], 3500, 700);
+          return;
+        }
+        if (b >= 1.5) { if (Math.random() < .7) later(['……下次低一点。', '……太高了。真的。', '……别抛那么高。']); return; }
+        if (t.blind) { if (Math.random() < .7) later(['……刚才发生了什么。', '……我刚才是在天上吗？']); return; }
+        if (Math.random() > .65) return;
+        const n = (lines._tosses || []).length;
+        const warm = trustLevel() >= .7 && warmthLevel() >= .6;
+        later(n >= 3 ? ['……你玩够了没有。', '……我又不是球。', '……再抛我就晕了。']
+          : warm ? ['……幼稚。', '……你把我当小孩子吗。', '……哼。还、还挺好玩的。', '……再来一次也不是不行。'] : ['……别抛了。', '……吓我一跳。']);
+      },
+      menuHover:what => global.ArthurDesktopCompanion.menuHover && global.ArthurDesktopCompanion.menuHover(String(what)),
+      idleFor:(seconds, anyInput, here) => {
+        runtime._inputIdle = anyInput == null ? Number(seconds) || 0 : Number(anyInput) || 0;
+        global.ArthurDesktopCompanion.night(Number(seconds) || 0);
+        if (global.ArthurDesktopCompanion.welcomeBack) global.ArthurDesktopCompanion.welcomeBack(anyInput == null ? Number(seconds) || 0 : Number(anyInput) || 0, here !== false);
+      },
       visitCursor:(x, y) => global.ArthurDesktopCompanion.visitCursor(Number(x), Number(y)),
       edgeFear:on => { runtime.edgeFear = !!on; },
       dragMotion:kind => lines.dragMotion(String(kind)),
@@ -2712,7 +3037,15 @@
         }
       },
       inCorner:() => { if (runtime._inCorner) runtime._inCorner(); },
-      stranded:(on, rescued) => {
+      // Climbed up of his own accord, sat a while, and it's only now dawned on him how far down it is.
+      overreach:why => {
+        if (runtime.state === 'sleep') return;
+        runtime.worried = true;
+        global.setTimeout(() => { if (!runtime.stuckHigh) runtime.worried = false; }, 6000);
+        if (why === 'gone') global.ArthurDesktopCompanion.speech.say(pick(['……下面那个窗口呢？', '……刚才明明还在的。', '……嗯？路呢？']), 3000);
+        else if (Math.random() < .7) global.ArthurDesktopCompanion.speech.say(pick(['……嗯？', '……这么高的吗。', '……等一下。', '……哦。']), 2600);
+      },
+      stranded:(on, rescued, climbed, gone) => {
         const sp = global.ArthurDesktopCompanion.speech;
         global.clearInterval(runtime._strandedTimer);
         global.clearTimeout(runtime._strandedCalm);
@@ -2723,11 +3056,17 @@
         runtime.worried = !!on;
         if (on) runtime._strandedCalm = global.setTimeout(() => { if (runtime.stuckHigh && !runtime.held) runtime.worried = false; }, (12 + Math.random() * 8) * 1000);
         if (!on) runtime.edgeFear = false;
+        const was = runtime._strand; runtime._strand = on ? {since:Date.now(), complained:0, cried:false, alone:false, climbed:!!climbed} : null;
         if (on) {
-          sp.say(pick(['……等等。这儿怎么这么高。', '下、下不去了……', '我刚才是怎么上来的……']), 4000);
-          runtime._strandedTimer = global.setInterval(() => sp.say(pick(['……你能不能把我抱下来。', '我没有怕。我只是……在考虑最佳路线。', '……喂。帮个忙。', '下面的地板看起来好远。']), 4000), 22000);
+          sp.say(pick(gone ? ['……路没了。', '……下面的窗口去哪了。', '……好吧。下不去了。'] : climbed ? ['……好吧。我下不去了。', '……这比我想的要高。', '……我是怎么上来的来着。', '……这不是被困。这是……战略性停留。']
+            : ['……等等。这儿怎么这么高。', '下、下不去了……', '我刚才是怎么上来的……']), 4000);
+          runtime._strandedTimer = global.setInterval(strandTick, 22000);
         } else if (rescued) {
-          sp.say(pick(['……谢、谢谢。……我自己也下得来的。', '……我刚才只是在欣赏风景。', '哼。这次算你帮了我。']), 4500);
+          if (runtime.cryUntil) runtime.cryUntil = Math.min(runtime.cryUntil, performance.now() + 1400);
+          sp.say(pick(was && was.cried ? ['……我才没哭。……谢谢。', '……别、别看我的脸。……谢谢。']
+            : was && was.complained ? ['……总算来了。……哼。谢谢。', '……这么久。……算了，谢谢。']
+            : was && was.climbed ? ['……我只是上去看看风景。', '……别笑。', '……我本来马上就要跳了。真的。', '……谢了。这事不许跟别人说。']
+            : ['……谢、谢谢。……我自己也下得来的。', '……我刚才只是在欣赏风景。', '哼。这次算你帮了我。']), 4500);
         }
       },
       tired:on => {
@@ -2764,15 +3103,32 @@
       setDown:kind => lines.setDown(kind),
       cradleOver:app => lines.cradleOver(app),
       cradleRock:rough => lines.cradleRock(!!rough),
-      // Flung out of her arms.
-      armsBetrayed:() => {
-        trustBreak();
-        noteCrime('thrown');
+      // Flung out of her arms, still in the air: what it means comes when he lands.
+      flungFromArms:() => {
         lines._dropSaid = Date.now();
         runtime.cradle = null; runtime.cradleMood = null;
+      },
+      // Out of her arms and knocked about for it (a bump on the head, flat on the
+      // ground): that he holds against her arms. The words come with the knock.
+      armsBetrayed:() => {
+        trustBreak(.35);
+        noteCrime('thrown');
+        runtime.cradle = null; runtime.cradleMood = null;
         const t = trustLevel();
-        global.setTimeout(() => speech.say(pick(t >= .6 ? ['……你、你把我扔了？！', '……你抱着我，然后扔了我？'] : t >= .3 ? ['……我就知道。', '……又是这样。'] : ['……', '……我不该让你抱的。']), 4000), 300);
-        if (pokeMenu.grudge) global.setTimeout(() => pokeMenu.grudge.provoked('thrown'), 2500);
+        lines._betrayed = {at:Date.now(), line:pick(t >= .6 ? ['……你、你把我扔了？！', '……你抱着我，然后扔了我？'] : t >= .3 ? ['……我就知道。', '……又是这样。'] : ['……', '……我不该让你抱的。'])};
+      },
+      // Out of her arms and down unhurt (or tossed far too high, or a long way down):
+      // could be her hand slipping. It costs a little; a few in a row, he stops believing it.
+      armsSlipped:(after=0, quiet=false) => {
+        const now = Date.now();
+        lines._slips = (lines._slips || []).filter(x => now - x < 10 * 60 * 1000).concat(now);
+        const n = lines._slips.length;
+        trustBreak(n >= 3 ? .2 : .08);
+        dayNote('rough');
+        runtime.cradle = null; runtime.cradleMood = null;
+        if (quiet || runtime.state === 'sleep') return;
+        global.setTimeout(() => global.ArthurDesktopCompanion.speech.say(pick(n >= 3 ? ['……你这手滑得也太勤了。', '……第几次了。你是故意的吧。', '……我不信你是手滑。']
+          : n === 2 ? ['……又手滑？', '……你今天手不太稳啊。'] : ['……手、手滑了？', '……你手滑了吧。……是吧？', '……下次抱稳一点。', '……吓死我了。抱稳啊。']), 3000), after);
       },
       knock:(level, quiet) => lines.knocked(runtime, level, quiet),
       // Came down from far too high: in a heap on the floor, face hidden.

@@ -119,7 +119,7 @@ let carried = false, dragStartY = 0, dragStartX = 0, dragStartLedgeY = null, dra
 let dragTrail = [], nextDragMotionRead = 0, dragTurn = 0, dragMotionSaid = {};
 let hopping = false, fallPeakY = 0, splatOnLanding = false, hopAimY = null, noHopsUntil = 0, peekUntil = 0, edgeFearOn = false;
 let dropThroughY = null;
-let cradleDrag = false, gentleDescent = false;   // carried in her arms: set down gently, never flung
+let cradleDrag = false, gentleDescent = false, fromArms = false;   // fromArms: flung out of them, not down yet   // carried in her arms: set down gently, never flung
 let rideFrame = null, rideId = null, rideLevel = 0, rideSpeed = 0, rideStillSince = 0;                // hopping down through the edge he stood on (he's drawn in front of windows)
 let leaveWhenGrounded = false, pendingAwayUntil = null;
 let nextWanderAt = nowS() + 20;
@@ -311,7 +311,7 @@ function onHostMessage(body) {
       break;
     case 'drag-begin': {
       const m = cursor(), t = nowS();
-      cradleDrag = !!body.cradle; gentleDescent = false;
+      cradleDrag = !!body.cradle; gentleDescent = false; fromArms = false;
       mouseDown = true; mouseDownAt = t; mouseFromPet = true;
       dragSamples = [{t, p: m}];
       carried = true; supportLost = false; setFloating(false); cornerSeekUntil = null;
@@ -377,6 +377,7 @@ function liftNow() {
 }
 function bonk(speed) {
   if (hopping) return;
+  if (speed >= DIZZY_SPEED && fromArms) { fromArms = false; host('armsBetrayed()'); }
   if (speed >= SPLAT_SPEED) { splatOnLanding = true; host("knock('dizzy', true)"); }
   else if (speed >= DIZZY_SPEED) host("knock('dizzy')");
 }
@@ -673,7 +674,9 @@ function releaseDrag() {
   vx = clamp(vx, -2600, 2600); vy = clamp(vy, -2600, 2600);
   if (cradleDrag) {
     // Out of her arms: gently, or flung (and he remembers that).
-    if (Math.hypot(vx, vy) > 1100) { cradleDrag = false; host('armsBetrayed()'); }
+    // Flung out: into a wall hard enough for stars, he holds it against her arms;
+    // down unhurt or a long way down, it could be her hand slipping.
+    if (Math.hypot(vx, vy) > 1800) { cradleDrag = false; fromArms = true; host('flungFromArms()'); }
     else { vx = 0; vy = 0; gentleDescent = true; }
   }
   flungHard = Math.hypot(vx, vy) > 1100;
@@ -698,12 +701,14 @@ function land(target, x) {
   const floated = supportLost;
   const gentle = gentleDescent;
   gentleDescent = false; cradleDrag = false;
+  const wasFromArms = fromArms; fromArms = false;
   supportLost = false;
   setFloating(false);
   if (floated) { /* drifted down under his umbrella */ }
   else if (gentle) { splatOnLanding = false; flungHard = false; host("setDown('gentle')"); }
   else if (splatOnLanding) { splatOnLanding = false; flungHard = false; host("knock('splat')"); }
-  else if (fell > bodyHeight() * 2.8) { flungHard = false; host('hardLanding()'); }
+  else if (fell > bodyHeight() * 2.8) { flungHard = false; if (wasFromArms) host('armsSlipped(0, true)'); host('hardLanding()'); }
+  else if (flungHard && wasFromArms) { flungHard = false; host('outOfArms()'); }
   else if (flungHard) { flungHard = false; host('thrown()'); }
   else if (carried) host(`setDown('${setDownKind(target, x)}')`);
   carried = false;
@@ -922,7 +927,11 @@ function tick() {
   stepTowardsCorner(now);
   const m = cursor();
   if (Math.hypot(m.x - lastMouse.x, m.y - lastMouse.y) > 1) { lastMouse = m; lastMouseMoveAt = now; }
-  if (now >= nextIdleReport) { nextIdleReport = now + 15; host(`idleFor(${Math.round(now - lastMouseMoveAt)})`); }
+  if (now >= nextIdleReport) {
+    nextIdleReport = now + 15;
+    const here = win.isVisible() && prefs.awayUntil == null && !prefs.hidden;
+    host(`idleFor(${Math.round(now - lastMouseMoveAt)}, ${powerMonitor.getSystemIdleTime()}, ${here})`);
+  }
   updateItem(now, dt);
   updateGift(dt);
   if (!win.isVisible()) return;

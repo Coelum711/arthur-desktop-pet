@@ -456,7 +456,7 @@
       const part = this._smallPart(Number(event.clientX), Number(event.clientY));
       if (part) return part;
       if (this._isHeadPatPoint(event)) return 'head-top';
-      if (/tail/i.test(ids)) return 'tail';
+      if (/tail/i.test(ids)) return /tail-base/.test(ids) || this._nearTailBase(event) ? 'tail-base' : 'tail';
       if (this._isCrotchPoint(event)) return 'crotch';
       if (/hand-left/i.test(ids)) return 'hand-left';
       if (/hand-right/i.test(ids)) return 'hand-right';
@@ -490,7 +490,7 @@
       if (['head-top','face','hat','ahoge','brow','nose'].includes(zone)) return 'head';
       if (zone === 'hand-left' || zone === 'hand-right') return zone;
       if (zone === 'foot-left' || zone === 'foot-right') return zone;
-      if (zone === 'tail') return 'tail';
+      if (zone === 'tail' || zone === 'tail-base') return 'tail';
       const torso = this.q('torso-root');
       const t = torso && torso.getBoundingClientRect && torso.getBoundingClientRect();
       // His big head hides the top of his body: the chest is the visible part
@@ -566,6 +566,17 @@
       if (hit) return 0;
       if (this.hostOccluded) return 2000;                 // nobody can see him: barely tick
       return this.state === 'sleep' ? 500 : 250;           // breathing reads fine at a few frames a second
+    }
+
+    // The root of his tail, where it leaves his body (his backside, as near as he has one):
+    // the bit of tail just past his hip.
+    _nearTailBase(event) {
+      const torso = this.q('torso-root');
+      const t = torso && torso.getBoundingClientRect && torso.getBoundingClientRect();
+      if (!t || !t.width) return false;
+      const x = Number(event.clientX), y = Number(event.clientY);
+      const dx = Math.min(Math.abs(x - t.right), Math.abs(x - t.left));
+      return dx < Math.max(8, t.width * .14) && y > t.top + t.height * .55;
     }
 
     // Between the tops of his legs, just under the body.
@@ -960,9 +971,12 @@
     }
 
     // Flustered: deep blush, hands over it, a step back.
-    fluster(ms=2600) {
+    // spot: 'front' (hands over the front of his trousers) or 'tail-base' (both hands
+    // round behind him, clutching the root of his tail).
+    fluster(ms=2600, spot='front') {
       this.flusterStart = nowMs();
       this.flusterUntil = this.flusterStart + ms;
+      this._flusterSpot = spot === 'tail-base' ? 'tail-base' : 'front';
       this._flusterAim = null;                       // re-aim the hands at the spot
       this._emit('body-reaction', 'fluster');
     }
@@ -1048,8 +1062,8 @@
       const heldFace = (style, side, k) => {
         if (k <= .3) return;
         if (style !== 'content' && style !== 'doze') {
-          // Eyes-open moods: undo whatever a sleepier mood left (shut eyes, Zz).
-          show('expression-closed-eyes', false); show('motion-eye-left', true); show('motion-eye-right', true);
+          // Eyes-open moods: undo whatever a sleepier mood (or a melting tail) left (shut eyes, Zz).
+          show('expression-closed-eyes', false); show('g-eye-left', true); show('g-eye-right', true); show('motion-eye-left', true); show('motion-eye-right', true);
           if (this._dozeZz) { this._dozeZz = false; show('fx-zz', false); }
         }
         if (style === 'squirm') {
@@ -1148,7 +1162,11 @@
         const k = smoothstep(clamp((now - this.cradle.start) / 350, 0, 1));
         const side = this.cradle.side || -1;
         const sway = Math.sin(now / 1000 * 1.4) * 1.5 * k + (tense ? Math.sin(now / 1000 * 22) * .8 * k : 0);
-        this._appendTransform(this.q('character-motion-root'), `rotate(${(side * 9 * k + sway).toFixed(2)}deg) translateY(${(-6 * k).toFixed(1)}px)`);
+        // Leaning back in her arms: turned about his middle, not his feet, and when it's
+        // to her left (the near edge of his window) moved over a little, so his head
+        // doesn't swing out past the edge.
+        const lean = side * 9 * k + sway, over = side < 0 ? 60 * k : 0;
+        this._appendTransform(this.q('character-motion-root'), `translate(${over.toFixed(1)}px,-293px) rotate(${lean.toFixed(2)}deg) translate(0px,${(293 - 6 * k).toFixed(1)}px)`);
         if (this.cradle.style === 'squirm') {
           const t = now / 1000;
           this._legTransform('left', -10 * k + Math.sin(t * 8) * 16 * k, -30 * k);
@@ -1162,7 +1180,11 @@
           this._appendTransform(this.q('motion-hand-right'), `translate(${(-70 * k).toFixed(1)}px,${(-30 * k).toFixed(1)}px)`);
         }
         this._appendTransform(this.q('tail-root'), `rotate(${(25 * k).toFixed(1)}deg)`);
-        if (this.state !== 'sleep' && !tense) { heldFace(this.cradle.style || 'content', side, k); this._cradleEyes = true; }
+        if (this.cradle.quick) {
+          // Scooped up and put straight back down: no time to feel anything, just blank.
+          if (this._cradleEyes) { this._cradleEyes = false; clearHeldFace(); }
+          if (!this.cradle.puzzled && this.state !== 'sleep') { this.cradle.puzzled = true; this.puzzledUntil = now + 1900; }
+        } else if (this.state !== 'sleep' && !tense) { heldFace(this.cradle.style || 'content', side, k); this._cradleEyes = true; }
       } else if (this._cradleEyes || this._cradlePanic) {
         this._cradlePanic = false;
         this._cradleEyes = false;
@@ -1467,7 +1489,8 @@
         this.triggerHeadPat({source:'tap'});
         return;
       }
-      if (zone === 'tail') {
+      if (zone === 'tail' || zone === 'tail-base') {
+        if (zone === 'tail-base') { this.tailPuffUntil = nowMs() + 2200; this.squeezeUntil = Math.max(this.squeezeUntil || 0, nowMs() + 900); }
         this._startPartReaction('tail-poke', 900);
         this.startleFromPoke({duration:1280});
         return;
@@ -1707,6 +1730,9 @@
       const dx = Number(event.clientX) - cx;
       const dy = Number(event.clientY) - cy;
       const distance = Math.hypot(dx, dy);
+      // Where her cursor has been sitting, and since when (for a still cursor by his head).
+      const pa = this.pointerRest;
+      if (!pa || Math.hypot(Number(event.clientX) - pa.x, Number(event.clientY) - pa.y) > 8) this.pointerRest = {x:Number(event.clientX), y:Number(event.clientY), at:nowMs()};
       const headSize = hasHeadRect ? Math.max(headRect.width, headRect.height) : Math.min(svgRect.width, svgRect.height) * .34;
       const radius = Math.max(185, headSize * 1.22);
       const inner = Math.max(22, headSize * .07);
@@ -2057,7 +2083,7 @@
         if (el && el.style.translate !== faceShift) el.style.translate = faceShift;
       });
       // Frightened: the tail tucks down between his legs, like a scared cat's.
-      const tuckOn = (this.worried || this.scaredHigh || (this.stuckHigh && this.edgeFear)) && !lying && this.gripZone() !== 'tail';
+      const tuckOn = (this.worried || this.scaredHigh || this.tossFright || (this.stuckHigh && this.edgeFear)) && !lying && this.gripZone() !== 'tail';
       this._tuckK = clamp((this._tuckK || 0) + (tuckOn ? .08 : -.1), 0, 1);
       if (this._tuckK > 0) {
         const k = this._tuckK, t = this.TAIL_TUCK || {root:[60, -90, -100], mid:100, tip:140, scale:.5};
@@ -2279,8 +2305,9 @@
         const sc = 1 + (puff ? .32 : .1) * k;
         const jit = puff ? Math.sin(now / 1000 * 40) * 2 * k : 0;
         this._appendTransform(this.q('tail-root'), `scale(${sc.toFixed(3)}) rotate(${(puff ? -14 * k + jit : 0).toFixed(1)}deg)`);
-        if (fluff && this.viseme === 'idle') {
-          // Melting a little: eyes shut, a hint of a smile, pink.
+        if (fluff && this.viseme === 'idle' && !this._heldFace) {
+          // Melting a little: eyes shut, a hint of a smile, pink. (Not while held or hugged:
+          // that face is the hold's.)
           this._display(this.q('g-eye-left'), false);
           this._display(this.q('g-eye-right'), false);
           this._display(this.q('motion-eye-left'), false);
@@ -2619,15 +2646,27 @@
           const aim = {};
           if (legL && legR && torso) {
             const l = legL.getBoundingClientRect(), r = legR.getBoundingClientRect(), t = torso.getBoundingClientRect();
-            const tx = (l.right + r.left) / 2;
-            const ty = Math.max(t.top + t.height * .84, Math.min(l.top, r.top) + 2);
+            let tx = (l.right + r.left) / 2;
+            let ty = Math.max(t.top + t.height * .84, Math.min(l.top, r.top) + 2);
+            // The tail's root: at the hip on whichever side the tail comes out.
+            const base = this._flusterSpot === 'tail-base' && this.q('tail-base') && this.q('tail-base').getBoundingClientRect();
+            let side0 = 0;
+            if (base && base.width) {
+              side0 = (base.left + base.width / 2) > (t.left + t.width / 2) ? 1 : -1;
+              tx = side0 > 0 ? t.right : t.left;
+              ty = t.top + t.height * .84;
+              aim.side = side0;
+            }
             [['left', -1], ['right', 1]].forEach(([side, sign]) => {
               const hand = this.q(`motion-hand-${side}`);
               if (!hand || !hand.parentNode || !hand.parentNode.getScreenCTM) return;
               const hb = hand.getBoundingClientRect();
               const inv = hand.parentNode.getScreenCTM().inverse();
               const p0 = new DOMPoint(hb.left + hb.width / 2, hb.top + hb.height / 2).matrixTransform(inv);
-              const p1 = new DOMPoint(tx + sign * hb.width * .28, ty).matrixTransform(inv);
+              // At his hip: the near hand clapped over the root of the tail, the far one
+              // reaching round on top of it.
+              const p1 = side0 ? new DOMPoint(tx + (sign === side0 ? side0 * hb.width * .15 : -side0 * hb.width * .25), ty + (sign === side0 ? 0 : -hb.height * .55)).matrixTransform(inv)
+                : new DOMPoint(tx + sign * hb.width * .28, ty).matrixTransform(inv);
               aim[side] = [p1.x - p0.x, p1.y - p0.y];
             });
           }
@@ -2641,7 +2680,11 @@
         const aimL = this._flusterAim.left || [150, 230], aimR = this._flusterAim.right || [-150, 235];
         this._appendTransform(this.q('motion-hand-left'), `translate(${(aimL[0] * k).toFixed(1)}px,${(aimL[1] * k).toFixed(1)}px)`);
         this._appendTransform(this.q('motion-hand-right'), `translate(${(aimR[0] * k).toFixed(1)}px,${(aimR[1] * k).toFixed(1)}px)`);
-        this._appendTransform(this.q('character-motion-root'), `translateY(${(6 * k).toFixed(1)}px) rotate(${(-3 * k * (this.direction || 1)).toFixed(2)}deg)`);
+        if (this._flusterAim.side) {
+          // Hips tucked forward, away from the poke: he arches and leans away from it.
+          const s = this._flusterAim.side;
+          this._appendTransform(this.q('character-motion-root'), `translate(${(-8 * s * k).toFixed(1)}px,${(4 * k).toFixed(1)}px) rotate(${(-6 * s * k).toFixed(2)}deg)`);
+        } else this._appendTransform(this.q('character-motion-root'), `translateY(${(6 * k).toFixed(1)}px) rotate(${(-3 * k * (this.direction || 1)).toFixed(2)}deg)`);
       } else if (this._flusterWasOn || (this._squeezeWasOn && !(this.squeezeUntil && now < this.squeezeUntil))) {
         this._display(this.q('motion-eye-left'), true);
         this._display(this.q('motion-eye-right'), true);
@@ -3246,7 +3289,7 @@
     }
 
     hostLanded() {
-      if (this.cradle) { this.cradle = null; if (this.onCradle) this.onCradle('down'); }
+      if (this.cradle) { const quick = this.cradle.quick; this.cradle = null; if (this.onCradle) { if (quick) this.onCradle('quick'); this.onCradle('down'); } }
       if (this.state === 'sleep' && this.hostCarry) this.stir();
       if (this.hostLeap) {
         this.hostLeap = null;
@@ -4345,7 +4388,7 @@
 
   ArthurDesktopRuntime.desktopActions = ['walk-left','walk-right','jump','guitar','sing','flowers','proximity-gaze','stop','autonomy'];
   ArthurDesktopRuntime.runtimeBuild = RUNTIME_BUILD;
-  ArthurDesktopRuntime.bodyZones = ['head-top','face','torso','hand-left','hand-right','foot-left','foot-right','tail'];
+  ArthurDesktopRuntime.bodyZones = ['head-top','face','torso','hand-left','hand-right','foot-left','foot-right','tail','tail-base'];
   ArthurDesktopRuntime.interactionOptions = POKE_MENU_OPTIONS;
   ArthurDesktopRuntime.activityResources = ACTIVITY_RESOURCES;
   ArthurDesktopRuntime.activityResourceRules = ACTIVITY_RESOURCE_RULES;
