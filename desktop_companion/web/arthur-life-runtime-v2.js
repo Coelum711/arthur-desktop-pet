@@ -271,7 +271,7 @@
       if(this.state==='reading'){z.headR+=slow*.35*k;z.gazeY=1.5*k;}
       if(this.state==='tea'){z.steamY=-((s*15)%22);z.headR+=slow*.3*k;}
       if(this.state==='visitor'){z.gazeX=Math.sin(s*.7)*2*k;}
-      if(this.state==='outdoors'){z.rootY+=Math.abs(Math.sin(s*3.6))*-5*k;z.handY+=lively*4*k;z.tail2+=lively*4*k;}
+      if(this.state==='outdoors'){if(this._strollBob!==false){z.rootY+=Math.abs(Math.sin(s*3.6))*-5*k;z.handY+=lively*4*k;}z.tail2+=lively*4*k;}
       return z;
     }
 

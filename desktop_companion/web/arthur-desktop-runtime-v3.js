@@ -2004,6 +2004,11 @@
       }
     }
 
+    // Out and about: the little bounce in his step (and swinging hands) only while he
+    // is actually walking. Standing still on the desktop it looked like walking on
+    // the spot.
+    get _strollBob() { return !!(this.treadmill || this.walkMotion); }
+
     // ---- native window host API -------------------------------------------
     canWander() {
       return !this.hostCarry && !this.hostLeap && !this.knockout && !this.dizzy && !this.held && this.performanceMode !== 'guitar'
