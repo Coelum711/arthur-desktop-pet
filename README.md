@@ -49,10 +49,11 @@ across restarts.
 His clothes follow long states rather than each activity
 (`web/arthur-life-wardrobe-v1.js`): the season times where he is (at home, in the
 kitchen, in the garden, out, out in rain or snow). When the state changes he picks
-from that state's wardrobe by weight (overcoats in winter, tweed and suits in
-summer, a raincoat in the rain, the Christmas jumper only in the festive weeks,
+from that state's wardrobe by weight (overcoats in winter, a cardigan in spring
+and autumn, a short-sleeved shirt in summer, a raincoat in the rain, the Christmas jumper only in the festive weeks,
 smarter for the pub) and keeps it on; every few hours he may change his mind.
-Asleep or at home he's in the usual pyjamas or homewear. The menu's choice still
+Asleep he's in pyjamas; at home mostly homewear (now and then the cardigan or
+the summer shirt). The menu's choice still
 wins.
 
 ## Running with the real Arthur

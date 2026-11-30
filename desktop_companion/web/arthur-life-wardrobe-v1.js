@@ -14,15 +14,16 @@
 
   // null = the plain automatic look (homewear by day, pyjamas at night).
   const WARDROBES = {
-    home:    {any: {auto: 1}, festive: {auto: 3, jumper: 1}},
+    home:    {any: {auto: 1}, spring: {auto: 3, cardigan: 1}, summer: {auto: 2, summer: 1},
+              autumn: {auto: 3, cardigan: 1.2}, festive: {auto: 3, jumper: 1}},
     kitchen: {any: {auto: 1}},
     garden:  {any: {garden: 1}, winter: {garden: 3, barbour: 1}},
     gardenRain: {any: {raincoat: 2, garden: 1, barbour: 1}},
     out: {
       winter: {coat: 5, barbour: 2, tweed: 1.5, trench: 1, city: 1},
-      spring: {tweed: 3, trench: 2.5, barbour: 2, city: 1.5, coat: 1},
-      summer: {tweed: 3, city: 3, barbour: 1, trench: 1},
-      autumn: {trench: 3, tweed: 2.5, barbour: 2.5, coat: 2, city: 1},
+      spring: {cardigan: 3, tweed: 3, trench: 2.5, barbour: 2, city: 1.5, coat: 1},
+      summer: {summer: 6, tweed: 2, city: 2, barbour: .5},
+      autumn: {trench: 3, cardigan: 2.5, tweed: 2.5, barbour: 2.5, coat: 2, city: 1},
       festive: {jumper: 2},           // added on top of winter in the Christmas weeks
     },
     outRain: {any: {raincoat: 4, trench: 1.5, barbour: 1.5}},
@@ -31,9 +32,9 @@
   // Where he's going tips it a little: smarter for the pub and museums, sturdier
   // for markets and walks.
   const OUTING_TILT = {
-    pub: {city: 1.6, tweed: 1.3, barbour: .7},
+    pub: {city: 1.6, tweed: 1.3, barbour: .7, summer: .8},
     museum: {city: 1.5, tweed: 1.4},
-    market: {barbour: 1.5, coat: 1.1, city: .6},
+    market: {barbour: 1.5, coat: 1.1, city: .6, cardigan: 1.2},
     walking: {barbour: 1.5, tweed: 1.1, city: .6},
     park: {barbour: 1.4, tweed: 1.2, city: .7},
   };

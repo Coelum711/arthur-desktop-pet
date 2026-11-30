@@ -19,6 +19,8 @@ assert.deepStrictEqual([0, 3, 6, 9, 11].map(m => W.season(new Date(2026, m, 5)))
 
 // Seasons: no overcoat in a summer table, the Christmas jumper only in the festive weeks.
 assert.ok(!('coat' in W.weightsFor('out', doc('outdoors', 'walking'), jul)));
+assert.ok('summer' in W.weightsFor('out', doc('outdoors', 'walking'), jul));
+assert.ok('cardigan' in W.weightsFor('out', doc('outdoors', 'walking'), new Date(2026, 3, 10)));
 assert.ok('jumper' in W.weightsFor('out', doc('outdoors', 'walking'), dec));
 assert.ok(!('jumper' in W.weightsFor('out', doc('outdoors', 'walking'), jan)));
 assert.ok('jumper' in W.weightsFor('home', doc('home', 'reading'), dec));

@@ -53,6 +53,8 @@
     Object.freeze({mode:'garden', label:'园艺装', grumble:'嗯。玫瑰正好该修剪了。'}),
     Object.freeze({mode:'angel', label:'不列颠天使', grumble:'……！！你从哪儿翻出来的！！我、我不认识这件衣服！'}),
     Object.freeze({mode:'barbour', label:'乡村蜡夹克', grumble:'这件好。适合去乡下走走。'}),
+    Object.freeze({mode:'summer', label:'夏季短袖衬衫', grumble:'天热的时候穿。袖子短，凉快。'}),
+    Object.freeze({mode:'cardigan', label:'驼色开衫', grumble:'开衫。春天秋天穿正好。'}),
     Object.freeze({mode:'maid', label:'女仆装', grumble:'（他一言不发，只是瞪着你。）', silent:true})
   ]);
   const HOUR = 3600 * 1000;

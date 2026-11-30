@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  const OUTFITS = ['pajamas','homewear','coat','raincoat','tweed','jumper','city','dress','trench','pirate','punk','gown','garden','angel','barbour','maid'];
+  const OUTFITS = ['pajamas','homewear','coat','raincoat','tweed','jumper','city','dress','trench','pirate','punk','gown','garden','angel','barbour','maid','summer','cardigan'];
   const LIFE_STATES = ['awake','happy','annoyed','bored','sleepy','sleep','waking','reading','tea','visitor','outdoors'];
   const MOODS = ['calm','happy','excited','annoyed','bored','sleepy','anxious'];
   const EXPRESSIONS = ['mood','neutral','happy','annoyed','bored','sleepy','surprised'];
