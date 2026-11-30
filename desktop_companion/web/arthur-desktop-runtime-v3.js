@@ -3294,12 +3294,8 @@
         && this.state !== 'sleep' && !this.sleepSequence && !this.jumpMotion && !this.landingMotion;
     }
 
-    // style 'edge': on a window top or the Dock, legs dangling over it and swinging.
-    // 'floor': on the bare bottom of the screen, nothing to dangle over: legs folded
-    // forward and still (swinging there looked like walking on the spot).
-    hostSit(on=true, style='edge') {
+    hostSit(on=true) {
       if (on && !this.canSit()) return false;
-      if (on) this.seatStyle = style === 'floor' ? 'floor' : 'edge';
       this.seatTarget = on ? 1 : 0;
       this._emit('desktop-action', on ? 'sit' : 'stand');
       return true;
@@ -4164,7 +4160,7 @@
       if (shadow) shadow.style.opacity = this.seat > 0 ? String(1 - smoothstep(this.seat)) : (this._groundFade != null ? String(this._groundFade) : '');
       if (this.seat <= 0) { this._seatLast = now; this._setSeatClip(false); return; }
       const k = smoothstep(this.seat);
-      const pose = this.seatStyle === 'floor' ? Object.assign({}, this.seatPose, {drop:58, legScale:.45, swing:0, handY:30}) : this.seatPose;
+      const pose = this.seatPose;
       // A little hop up and over the edge at the midpoint, then settle down.
       const hop = Math.sin(k * Math.PI) * 18;
       const drop = pose.drop * k - hop;

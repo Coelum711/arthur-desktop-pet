@@ -2944,7 +2944,7 @@
       pointer:(x, y) => runtime.hostPointer(x, y),
       leave:() => runtime.hostPointerLeave(),
       canWander:() => runtime.canWander(),
-      sit:(on, style) => runtime.hostSit(on, style),
+      sit:on => runtime.hostSit(on),
       glasses:mode => runtime.setGlasses(mode),
       outfit:(mode, until) => wardrobe.wear(mode, until),
       outfitExpired:() => { wardrobe.wear('auto', null); wardrobe.expired(); },

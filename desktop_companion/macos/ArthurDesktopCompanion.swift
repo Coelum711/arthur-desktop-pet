@@ -2045,9 +2045,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     }
 
     private func sit(_ on: Bool, for seconds: ClosedRange<Double>? = nil) {
-        // On the bare screen bottom there's nothing in front of his legs to dangle over.
-        let style = ledge?.kind == .floor ? "floor" : "edge"
-        js("window.ArthurHost ? ArthurHost.sit(\(on), '\(style)') : false") { [weak self] ok in
+        js("window.ArthurHost ? ArthurHost.sit(\(on)) : false") { [weak self] ok in
             guard let self, (ok as? Bool) == true else { return }
             self.sittingUntil = on ? seconds.map { CACurrentMediaTime() + Double.random(in: $0) } : nil
         }
