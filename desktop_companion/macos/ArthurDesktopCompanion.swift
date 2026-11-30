@@ -259,6 +259,17 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     private var pageCanWander = false
     private var pageCanSit = false
     private var pageSeated = false
+    /// The page's legs are going (it said yes to a walk). If he isn't actually walking
+    /// here, they're stopped: otherwise he'd tread on the spot.
+    private var pageTreadmill = false
+    private var walkAskedAt: CFTimeInterval = 0
+    private var treadmillFixedAt: CFTimeInterval = 0
+    /// Only his painted pixels take the mouse: inside the coarse rects the page is
+    /// asked about the exact point (asynchronously; the last answer nearby is used).
+    private var preciseOver: Bool?
+    private var preciseAt = NSPoint.zero
+    private var preciseInFlight = false
+    private var preciseAskedAt: CFTimeInterval = 0
     /// When he sat down on his own, when he means to get up again.
     private var sittingUntil: CFTimeInterval?
 
@@ -1092,6 +1103,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             pageCanWander = body["canWander"] as? Bool ?? false
             pageCanSit = body["canSit"] as? Bool ?? false
             pageSeated = body["seated"] as? Bool ?? false
+            pageTreadmill = body["treadmill"] as? Bool ?? false
             if !settledOnce, feetCSS != nil { settledOnce = true; startFalling() }
         case "drag-begin":
             beginCarry(cradle: (body["cradle"] as? Bool) == true)
@@ -1166,6 +1178,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
     }
 
     private func js(_ source: String, _ completion: ((Any?) -> Void)? = nil) {
+        if source.contains("ArthurHost.walk(") { walkAskedAt = CACurrentMediaTime() }
         webView.evaluateJavaScript(source) { value, _ in completion?(value) }
     }
 
@@ -2444,13 +2457,49 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             maybeWander(now: now)
         }
 
+        stopStrayTreadmill(now: now)
         updateHitTesting(mouse: mouse)
         forwardPointer(mouse: mouse, now: now)
     }
 
+    /// A walk the page agreed to after he'd already started something else (a fall, a
+    /// hop, another walk's answer coming back late) leaves his legs going while he
+    /// stands still. Whenever he isn't walking here, the page's legs stop too.
+    private func stopStrayTreadmill(now: CFTimeInterval) {
+        guard pageTreadmill, now - walkAskedAt > 1.5, now - treadmillFixedAt > 1 else { return }
+        switch motion {
+        case .walking, .leaving, .entering: return
+        default: break
+        }
+        treadmillFixedAt = now
+        pageTreadmill = false
+        js("window.ArthurHost && ArthurHost.stop()")
+    }
+
+    private func askPrecise(_ mouse: NSPoint, now: CFTimeInterval) {
+        guard !preciseInFlight else { return }
+        let moved = hypot(mouse.x - preciseAt.x, mouse.y - preciseAt.y) >= 1
+        guard moved || now - preciseAskedAt > 0.15 || preciseOver == nil else { return }
+        preciseInFlight = true
+        preciseAskedAt = now
+        let f = panel.frame
+        let x = (mouse.x - f.minX) / zoom, y = (f.maxY - mouse.y) / zoom
+        js("window.ArthurDesktopCompanion && ArthurDesktopCompanion.hitAt ? ArthurDesktopCompanion.hitAt(\(x), \(y)) : null") { [weak self] value in
+            guard let self else { return }
+            self.preciseInFlight = false
+            if let b = value as? Bool { self.preciseOver = b; self.preciseAt = mouse } else { self.preciseOver = nil }
+        }
+    }
+
     private func updateHitTesting(mouse: NSPoint) {
-        let over = isOverArthur(mouse)
         let dragging: Bool = { if case .dragging = motion { return true }; return false }()
+        var over = isOverArthur(mouse)
+        if over && !dragging {
+            askPrecise(mouse, now: CACurrentMediaTime())
+            if let p = preciseOver, hypot(mouse.x - preciseAt.x, mouse.y - preciseAt.y) < 12 { over = p }
+        } else if !over {
+            preciseOver = nil
+        }
         let ignore = prefs.clickThrough || !(over || dragging)
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
         if prefs.clickThrough {

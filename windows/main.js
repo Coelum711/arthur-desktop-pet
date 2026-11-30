@@ -381,8 +381,14 @@ function bonk(speed) {
   if (speed >= SPLAT_SPEED) { splatOnLanding = true; host("knock('dizzy', true)"); }
   else if (speed >= DIZZY_SPEED) host("knock('dizzy')");
 }
+// If the page's legs started but he'd already begun something else by the time the
+// answer came back, stop them: otherwise he treads on the spot.
 function walk(dir, then) {
-  js(`window.ArthurHost ? ArthurHost.walk(${dir > 0 ? 1 : -1}) : false`).then(ok => { if (ok === true) then(); });
+  js(`window.ArthurHost ? ArthurHost.walk(${dir > 0 ? 1 : -1}) : false`).then(ok => {
+    if (ok !== true) return;
+    then();
+    if (!['walking', 'leaving', 'entering'].includes(motion.kind)) js('window.ArthurHost && ArthurHost.stop()');
+  });
 }
 function stopWalking(tellPage = true) {
   setFleeing(false);
@@ -1055,8 +1061,24 @@ function setIgnore(on) {
   ignoring = on;
   win.setIgnoreMouseEvents(on);
 }
+// Only his painted pixels take the mouse: inside the coarse rects the page is asked
+// about the exact point (asynchronously; the last answer nearby is used).
+let precise = null, preciseAt = {x: -1e9, y: -1e9}, preciseBusy = false;
+function askPrecise(m) {
+  if (preciseBusy || (precise !== null && Math.abs(m.x - preciseAt.x) < 1 && Math.abs(m.y - preciseAt.y) < 1)) return;
+  preciseBusy = true;
+  const at = {x: m.x, y: m.y}, x = (m.x - pos.x) / zoom(), y = (m.y - pos.y) / zoom();
+  js(`window.ArthurDesktopCompanion && ArthurDesktopCompanion.hitAt ? ArthurDesktopCompanion.hitAt(${x}, ${y}) : null`).then(v => {
+    preciseBusy = false;
+    if (typeof v === 'boolean') { precise = v; preciseAt = at; } else precise = null;
+  });
+}
 function updateHitTesting(m) {
-  const over = isOverArthur(m);
+  let over = isOverArthur(m);
+  if (over && !isMotion('dragging')) {
+    askPrecise(m);
+    if (precise !== null && Math.hypot(m.x - preciseAt.x, m.y - preciseAt.y) < 12) over = precise;
+  } else if (!over) precise = null;
   // While the button is held from a press on him (carrying him, pulling his things
   // away) the window must keep the mouse, or the release goes somewhere else.
   const holding = mouseDown && mouseFromPet;

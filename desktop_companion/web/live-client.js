@@ -2851,7 +2851,30 @@
       const b = shadow.getBoundingClientRect();
       if (b.width > 2) feet = [Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)];
     }
-    return {rects, feet};
+    return {rects, feet, treadmill:!!runtime.treadmill};
+  }
+
+  // Is this point (page coordinates) on a painted part of him, or on the open poke
+  // menu? The rects above are only a coarse first look; the native window asks this
+  // before it takes the mouse, so the empty space around him lets clicks through.
+  // A couple of pixels' leeway, so thin strokes (the tail, a hand) aren't fiddly.
+  function hitAt(runtime, x, y) {
+    const doc = global.document;
+    const shadow = runtime.q('desktop-ground-shadow');
+    const gpu = global.ArthurGPU && global.ArthurGPU.instance;
+    const onHim = gpu && !gpu.shown && !gpu.stopped
+      ? (px, py) => { const el = gpu.hitTest(px, py); return !!el && !(shadow && (el === shadow || shadow.contains(el))); }
+      : (px, py) => {
+        const el = doc.elementFromPoint(px, py);
+        return !!el && !!runtime.svg && runtime.svg.contains(el) && el !== runtime.svg && !(shadow && (el === shadow || shadow.contains(el)));
+      };
+    const menu = doc.querySelector('#arthurPokeMenu');
+    if (menu && !menu.hidden) {
+      const b = menu.getBoundingClientRect();
+      if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return true;
+    }
+    for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2]]) if (onHim(x + dx, y + dy)) return true;
+    return false;
   }
 
   function startHostBridge(runtime, host, wardrobe, lines, fileHands, statusTalk, chatter) {
@@ -2861,11 +2884,12 @@
       const key = JSON.stringify(payload);
       if (key !== last) {
         last = key;
-        host.post({type:'hit', rects:payload.rects, feet:payload.feet, canWander:runtime.canWander(), canSit:runtime.canSit(), seated:runtime.seatTarget > 0});
+        host.post({type:'hit', rects:payload.rects, feet:payload.feet, canWander:runtime.canWander(), canSit:runtime.canSit(), seated:runtime.seatTarget > 0, treadmill:payload.treadmill});
       }
     };
     global.setInterval(tick, 120);
     tick();
+    global.ArthurDesktopCompanion.hitAt = (x, y) => hitAt(runtime, Number(x) || 0, Number(y) || 0);
     // Stuck up high and asking to be taken down. If she's there and doesn't come,
     // after a while he may grumble about it; if she's gone (no mouse or keys for
     // five minutes), there's no one to ask, and alone up there he may cry. He can't
