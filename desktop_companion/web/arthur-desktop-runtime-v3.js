@@ -332,6 +332,8 @@
       if (next === 'sleep' && (this.state === 'sleep' || (this.transition && this.transition.next === 'sleep'))) return undefined;
       const incoming = next === 'reading' ? 'reading' : next === 'tea' ? 'tea' : next === 'sleep' ? 'sleep' : null;
       if (incoming && this.performanceMode === 'guitar' && this._activityConflicts('guitar', incoming)) this.playGuitar(false);
+      // A book or a cup arriving puts the hoop away (unless that antic is this very book or cup).
+      if ((incoming === 'reading' || incoming === 'tea') && this.antic && ['embroider','guitar'].includes(this.antic.type)) this.stopAntic('switch');
       if (next === 'sleep') {
         this.sleepSequence = {phase:'lie-down',start:nowMs(),duration:1150};
         this.tailAction = null;
@@ -593,7 +595,10 @@
     castSpell(fail=Math.random() < .28) {
       // A stretch or a hand through his hair is no reason to refuse her: he stops and does it.
       if (this.antic && !this.antic.long && this.stopAntic) this.stopAntic('poked');
-      if (this._busyBody() || this.antic || this._slumped()) return null;
+      this.spellRefusal = null;
+      if (this._busyBody() || this._slumped()) return null;
+      const hands = this._handsOccupiedBy();
+      if (hands || this.antic) { this.spellRefusal = hands; return null; }
       this.putBlanketAway && this.putBlanketAway();
       this.spell = {start:nowMs(), fail, ms:fail ? 3600 : 2600, burst:false};
       return fail ? 'fail' : 'ok';
@@ -1936,6 +1941,9 @@
         return false;
       }
       if (next && ['reading','tea'].includes(this.state)) super.setLifeState('awake');
+      // Picking up the guitar puts down the hoop (or the book, the cup) first.
+      if (next && this.antic && this.antic.type !== 'guitar' && ArthurDesktopRuntime.HAND_ANTICS.includes(this.antic.type)) this.stopAntic('switch');
+      if (next && this.spell) return false;
       this.performanceMode = next ? 'guitar' : 'idle';
       if (next) {
         this.walkMotion = null;
@@ -2839,6 +2847,19 @@
       return 240000 + random() * 240000;                 // 4–8 min: he's really into it
     }
 
+    // What both his hands are already busy with, if anything: the guitar, a book, a
+    // cup, the hoop, a spell. Two of these at once would need a third hand.
+    _handsOccupiedBy(now=nowMs()) {
+      if (this.spell && now < this.spell.start + this.spell.ms) return 'spell';
+      if (this.performanceMode === 'guitar') return 'guitar';
+      if (this.antic && ['read','tea','guitar','embroider'].includes(this.antic.type)) return this.antic.type;
+      const st = this.transition && this.transition.next ? this.transition.next : this.state;   // on the way to a book counts
+      if (st === 'reading' || this.state === 'reading') return 'read';
+      if (st === 'tea' || this.state === 'tea') return 'tea';
+      return null;
+    }
+    static get HAND_ANTICS() { return ['read','tea','guitar','embroider']; }
+
     // Is that hand holding something (a cup, a book, a prop, the guitar)?
     _handBusy(side) {
       if (this.performanceMode === 'guitar' || this.state === 'reading') return true;
@@ -2858,6 +2879,8 @@
         hairHand = rBusy ? 'left' : 'right';
       }
       if (type === 'stretch' && (this._handBusy('right') || this._handBusy('left'))) return false;
+      // No embroidering over the guitar strings, no book with a spell going.
+      if (ArthurDesktopRuntime.HAND_ANTICS.includes(type) && this._handsOccupiedBy()) return false;
       const now = nowMs();
       const instant = ArthurDesktopRuntime.INSTANT_ANTICS[type];
       const long = ArthurDesktopRuntime.LONG_ANTICS.includes(type);

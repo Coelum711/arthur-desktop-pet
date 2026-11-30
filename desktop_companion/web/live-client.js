@@ -309,7 +309,11 @@
     };
     pokeMenu.onMagic = () => {
       const how = runtime.castSpell ? runtime.castSpell() : null;
-      if (!how) { speech.say(pick(['现在不行。', '……等会儿。']), 2000); return; }
+      if (!how) {
+        const busy = {guitar:['我手上拿着吉他呢。', '……等这首弹完。'], read:['等我把书放下。', '……这一页还没看完。'],
+          tea:['我端着茶呢。', '……先让我把茶喝完。'], embroider:['针还在布上。等会儿。', '……我在绣花。别催。'], spell:['……一个还没念完呢。']}[runtime.spellRefusal];
+        speech.say(pick(busy || ['现在不行。', '……等会儿。']), 2200); return;
+      }
       speech.say(pick(['看好了。', '……就一次。', '站远点。']), 1200);
       global.setTimeout(() => speech.say(how === 'ok'
         ? pick(['……看吧。这才是真正的魔法。', '哼。基本功而已。', '喜欢吗？我练了很久的。', '别告诉阿尔弗雷德。他会以为是什么特效。'])
