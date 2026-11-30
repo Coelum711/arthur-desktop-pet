@@ -75,6 +75,7 @@ function startServer() {
         activity: {key: 'learned_activity', type: 'home', resources: {hands: 'none', mobility: 'mobile', body_locked: false}}});
       return send(200, MIME['.json'], JSON.stringify(doc) + '\n');
     }
+    if (url.pathname === '/api/life') return send(200, MIME['.json'], '{"standalone":true}\n');   // the page dresses him itself
     if (url.pathname === '/api/companion-preview' || url.pathname === '/api/companion-envelope') return send(200, MIME['.json'], '{"available":false}\n');
     if (url.pathname === '/_item') {
       const icon = String(url.searchParams.get('icon') || '?').slice(0, 8).replace(/[<>&"']/g, '');

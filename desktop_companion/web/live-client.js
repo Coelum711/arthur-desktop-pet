@@ -668,7 +668,7 @@
       unread:() => statusTalk.unreadLetter(),
       markRead:id => { statusTalk.markRead(id); if (host) host.post({type:'letter-read', id}); }
     };
-    global.ArthurDesktopCompanion = {runtime, adapter, client, pokeMenu, wardrobe, speech, lines, fileHands, fileLine};
+    global.ArthurDesktopCompanion = {runtime, adapter, client, pokeMenu, wardrobe, speech, lines, fileHands, fileLine, log};
     global.ArthurDesktopCompanion.baited = baited;
     global.ArthurDesktopCompanion.trust = {level:trustLevel, gain:trustGain, broke:trustBreak, state:() => Object.assign({}, armsTrust()),
       warmth:warmthLevel, warmthLose, warmthGain, kindness};

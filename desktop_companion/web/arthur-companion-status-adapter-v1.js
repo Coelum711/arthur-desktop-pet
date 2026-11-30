@@ -320,7 +320,9 @@
 
       // What he chose to go out in (a category from his own prep words).
       const away = ['outdoors','transit','hotel'].includes(arthur.place);
-      dress(away && arthur.outfit && arthur.outfit !== 'unknown' ? arthur.outfit : null);
+      const own = away && arthur.outfit && arthur.outfit !== 'unknown' ? arthur.outfit : null;
+      // Standalone (no real Arthur choosing): his own little wardrobe by season and place.
+      dress(own || (typeof this.runtime.lifeWardrobe === 'function' ? this.runtime.lifeWardrobe(arthur) : null));
       // She just handed him something (tea, a book…): let him finish with it.
       if (this.runtime.localHoldUntil && Date.now() < this.runtime.localHoldUntil) return;
       if (arthur.pose === 'waking') {

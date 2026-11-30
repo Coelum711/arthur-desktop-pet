@@ -46,13 +46,23 @@ is common); fairies drop in now and then. No language model, no decisions of
 his own. His day is kept in `~/.arthur-desktop-pet/life.json`, so it carries on
 across restarts.
 
+His clothes follow long states rather than each activity
+(`web/arthur-life-wardrobe-v1.js`): the season times where he is (at home, in the
+kitchen, in the garden, out, out in rain or snow). When the state changes he picks
+from that state's wardrobe by weight (overcoats in winter, tweed and suits in
+summer, a raincoat in the rain, the Christmas jumper only in the festive weeks,
+smarter for the pub) and keeps it on; every few hours he may change his mind.
+Asleep or at home he's in the usual pyjamas or homewear. The menu's choice still
+wins.
+
 ## Running with the real Arthur
 
 The page works on its own in a browser: serve `desktop_companion/web/` and open
 `index.html`. The native app expects the local server; see
 `desktop_companion/config.mac.example.json` and `install_mac_candidate.py`.
 
-Tests: `python3 -m pytest tests` and `node desktop_companion/web/test_live_client.js`.
+Tests: `python3 -m pytest tests`, `node desktop_companion/web/test_live_client.js` and
+`node desktop_companion/web/test_life_wardrobe.js`.
 
 Icons: `web/public-assets/` includes OpenMoji artwork (CC BY-SA 4.0, see the
 attribution file there).

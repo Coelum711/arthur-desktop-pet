@@ -133,6 +133,10 @@ def make_handler(life: ScheduleLife, web_root: Path = WEB_ROOT):
                 payload = (json.dumps(status_document(life), sort_keys=True) + "\n").encode()
                 self._send(200, "application/json; charset=utf-8", payload)
                 return
+            if path == "/api/life":
+                # His day is this schedule, not a real Arthur: the page dresses him itself.
+                self._send(200, "application/json; charset=utf-8", b'{"standalone":true}\n')
+                return
             if path in {"/api/companion-preview", "/api/companion-envelope"}:
                 self._send(200, "application/json; charset=utf-8", b'{"available":false}\n')
                 return
