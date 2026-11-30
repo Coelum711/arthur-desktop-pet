@@ -1078,10 +1078,30 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
         return (lo, hi)
     }
 
+    /// The screen bottom a few points above his feet: where his feet are read from
+    /// can wobble a little, and a reading just under the floor must not mean the
+    /// floor has gone (he'd fall through every screen and be put back in the corner).
+    private func floorJustAbove(_ feet: NSPoint, at x: CGFloat) -> Ledge? {
+        ledges().filter { $0.kind == .floor && $0.y > feet.y && $0.y - feet.y <= 40 && x >= $0.minX + 6 && x <= $0.maxX - 6 }
+            .max { $0.y < $1.y }
+    }
+
     private func ledge(below y: CGFloat, at x: CGFloat) -> Ledge? {
         ledges()
             .filter { $0.y <= y + 1 && x >= $0.minX + 6 && x <= $0.maxX - 6 }
             .max { $0.y < $1.y }
+    }
+
+    /// Walking moves him a fraction of a point per frame, and the window position
+    /// drops the fraction: walking right he barely moved (legs going on the spot),
+    /// walking left he went too fast. Whole points go to the window; the rest waits.
+    private var sidewaysCarry: CGFloat = 0
+    private func stepSideways(_ dx: CGFloat) {
+        sidewaysCarry += dx
+        let whole = sidewaysCarry.rounded(.towardZero)
+        guard whole != 0 else { return }
+        sidewaysCarry -= whole
+        panel.setFrameOrigin(NSPoint(x: panel.frame.minX + whole, y: panel.frame.minY))
     }
 
     private func moveFeet(to point: NSPoint) {
@@ -2361,7 +2381,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
                 let ground = ledge(below: feet.y - 1, at: feet.x)?.y ?? (NSScreen.screens.map(\.visibleFrame.minY).min() ?? 0)
                 js("window.ArthurHost && ArthurHost.tossApex && ArthurHost.tossApex(\(String(format: "%.2f", (feet.y - ground) / bodyHeight())))")
             }
-            var under = vy > 0 ? ledge(below: feet.y, at: nextX) : nil
+            var under = vy > 0 ? (ledge(below: feet.y, at: nextX) ?? floorJustAbove(feet, at: nextX)) : nil
             if let u = under, let through = dropThroughY, abs(u.y - through) < 3 { under = ledge(below: through - 4, at: nextX) }
             if vy > 0, let target = under, nextY <= target.y {
                 land(on: target, at: nextX)
@@ -2373,7 +2393,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             }
         case .leaving(let direction):
             let step = Self.walkSpeed * 2.2 * zoom * dt * direction * walkPace
-            panel.setFrameOrigin(NSPoint(x: panel.frame.minX + step, y: panel.frame.minY))
+            stepSideways(step)
             let screen = screenUnderFeet()
             let gone = direction > 0 ? panel.frame.minX > screen.maxX - panel.frame.width * 0.1
                                      : panel.frame.maxX < screen.minX + panel.frame.width * 0.1
@@ -2386,7 +2406,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
             if (direction > 0 && feet.x + step >= targetX) || (direction < 0 && feet.x + step <= targetX) {
                 arrivedBack()
             } else {
-                panel.setFrameOrigin(NSPoint(x: panel.frame.minX + step, y: panel.frame.minY))
+                stepSideways(step)
             }
         case .walking(let targetX, let direction):
             guard let feet = feetOnScreen(), let ledge else { stopWalking(); break }
@@ -2400,7 +2420,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
                                             : ($0.maxX >= ledge.minX - 14 && $0.minX < ledge.minX - 10)) }) {
                 // The edge carries on (another window at the same height): just step across.
                 self.ledge = next
-                panel.setFrameOrigin(NSPoint(x: panel.frame.minX + step, y: panel.frame.minY))
+                stepSideways(step)
             } else if x < ledge.minX + 4 || x > ledge.maxX - 4 {
                 js("window.ArthurHost && ArthurHost.stop()")
                 if ledge.hasDropAtEnds && (overreached || tooHighToDrop(ledge, at: x < ledge.minX + 4 ? ledge.minX - 30 : ledge.maxX + 30)) {
@@ -2435,7 +2455,7 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
                     startFalling(vx: direction * 90)
                 } else { motion = .resting; rememberPosition() }
             } else {
-                panel.setFrameOrigin(NSPoint(x: panel.frame.minX + step, y: panel.frame.minY))
+                stepSideways(step)
             }
         case .resting:
             if now >= nextSupportCheck, let feet = feetOnScreen() {
@@ -2450,6 +2470,8 @@ final class ArthurDesktopCompanionApp: NSObject, NSApplicationDelegate, WKNaviga
                     // still on it
                 } else if let target = ledge(below: feet.y + 2, at: feet.x) {
                     if feet.y - target.y > 3 { startFalling(); supportLost = true } else { ledge = target }
+                } else if let floor = floorJustAbove(feet, at: feet.x) {
+                    ledge = floor     // read a hair under the screen bottom: still standing on it
                 } else {
                     startFalling(); supportLost = true
                 }
